@@ -90,6 +90,7 @@ $routes = [
     'GET aipay/products' => 'r_aipay_products',
     'GET aipay/product' => 'r_aipay_product',
     'GET aipay/storefront' => 'r_aipay_storefront',
+    'POST aipay/ref' => 'r_aipay_ref',
     'GET aipay/image' => 'r_aipay_image',
     'POST aipay/image' => 'r_aipay_image_upload',
     'POST aipay/store' => 'r_aipay_store_save',

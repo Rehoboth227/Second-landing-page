@@ -127,6 +127,13 @@ Everything is stored on the server (`api/lib/airise.php`, `airise_*` tables from
 Every live seller has their own page, `aipay.html#/s/<id>-<store-name>`, listing only their products. The
 link is shown (with a copy button) under the logo in the seller's menu; store names on product cards link to it.
 
+## AiPay influencer links
+
+Influencers (an AiPay role anyone can add, no approval) share `aipay.html#/r/<id>-<name>`. It opens the
+general AiPay store and is remembered in the visitor's browser for 30 days; orders placed in that time earn
+the influencer 1 point per ₦100 of goods once the seller confirms payment (`aipay_referrals`,
+`aipay_ref_visits`; settings at the top of `api/lib/aipay.php`). Their page is `aipay.html#/influencer`.
+
 ## AiPay digital products
 
 Sellers can sell e-books and audiobooks: the file is uploaded to private server storage

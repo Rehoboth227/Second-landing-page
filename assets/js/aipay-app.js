@@ -379,7 +379,7 @@
     const u = SESSION && SESSION.user;
     const link = (h, label) => `<a href="#/${h}" ${page === h ? 'aria-current="page"' : ""}>${label}</a>`;
     const unread = ME ? ME.unread : 0;
-    const menuLinks = `${link("store", "Store")}${u ? link("orders", "Dashboard") : ""}<button type="button" data-cart>Cart</button>${u ? link("profile", "Profile") + link("notifications", "Notifications" + (unread ? ` (${unread})` : "")) + link("settings", "Settings") : ""}${isMerchant() ? `<a href="#/dashboard" data-view="store">My store</a>` : ""}${u && RH.isAdminFor(u, "aipay") ? `<a href="${esc(RH.url("account/admin.html"))}">Admin console</a>` : ""}${u ? `<a href="${esc(RH.url("account/index.html"))}">My Rehohub account</a>` : ""}`;
+    const menuLinks = `${link("store", "Store")}${u ? link("orders", "Dashboard") : ""}${u ? link("influencer", ME && ME.influencer ? "My influencer link" : "Earn as an influencer") : ""}<button type="button" data-cart>Cart</button>${u ? link("profile", "Profile") + link("notifications", "Notifications" + (unread ? ` (${unread})` : "")) + link("settings", "Settings") : ""}${isMerchant() ? `<a href="#/dashboard" data-view="store">My store</a>` : ""}${u && RH.isAdminFor(u, "aipay") ? `<a href="${esc(RH.url("account/admin.html"))}">Admin console</a>` : ""}${u ? `<a href="${esc(RH.url("account/index.html"))}">My Rehohub account</a>` : ""}`;
     app.innerHTML = `<div class="shop ${opts.plain ? "shop--plain" : ""}">
       <header class="shop__bar"><div class="shop__in">
         <a class="logo" href="#/store">${logo()}</a>
@@ -463,6 +463,90 @@
     $$("[data-product]").forEach((el) =>
       el.addEventListener("click", (e) => productModal(+el.dataset.product, !!e.target.closest("[data-quick]"))),
     );
+  }
+
+  // ------------------------------------------------------------ influencers
+  // An influencer's link (aipay.html#/r/<id>-<name>) opens the general AiPay store. The browser remembers it
+  // for 30 days, and orders placed in that time earn the influencer points (1 per NGN 100 of goods, once the
+  // seller confirms payment).
+  const REF_KEY = "aipay-ref";
+  const refCode = () => {
+    const r = store.get(REF_KEY, null);
+    return r && r.until > Date.now() ? r.code : 0;
+  };
+  const refUrl = (i) => location.origin + location.pathname + `#/r/${i.code}-${i.slug}`;
+  async function openRefLink(code) {
+    try {
+      const r = await POST("aipay/ref", { code });
+      if (r.valid) {
+        store.set(REF_KEY, { code: r.code, name: r.name, until: Date.now() + r.days * 864e5 });
+        setTimeout(() => toast(`Welcome! You're shopping through ${r.name}'s link.`), 400);
+      }
+    } catch (e) {}
+    history.replaceState(null, "", "#/store");
+    render();
+  }
+  async function viewInfluencer() {
+    shopShell(
+      "influencer",
+      `<div class="loading-inline"><div class="spin" role="status" aria-label="Loading"></div></div>`,
+      { plain: true },
+    );
+    await refreshMe();
+    const inf = ME.influencer;
+    if (!inf) {
+      $("#main").innerHTML = `<a class="back" href="#/store">${ic("back")}Back</a>
+        <h1 class="page-h">Earn as an AiPay influencer</h1>
+        <section class="card" style="max-width:640px;display:grid;gap:14px">
+          <p style="margin:0">Share your own AiPay link with your followers. It opens the AiPay store, and every purchase made through it earns points on your influencer card: <b>1 point for every NGN 100</b> of goods, once the seller confirms the payment.</p>
+          <ul class="hint" style="margin:0;padding-left:18px;display:grid;gap:6px"><li>You keep shopping on AiPay like everyone else.</li><li>Your link is remembered for 30 days on your follower's phone.</li><li>Your own purchases don't count.</li></ul>
+          <form id="infF" class="grid" style="gap:12px" novalidate><div class="grid2">${field("platform", "Where you post (optional)", "", 'placeholder="e.g. Instagram, TikTok"')}${field("handle", "Your handle (optional)", "", 'placeholder="@yourname"')}</div>
+            <button class="btn btn--block" type="submit">Get my influencer link</button></form>
+        </section>`;
+      $("#infF").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = values(e.target);
+        submit(e.target, async () => {
+          await RH.call("me/memberships", {
+            method: "POST",
+            body: { product: "aipay", role: "influencer", details: { platform: v.platform, handle: v.handle } },
+          });
+          toast("You're an AiPay influencer. Share your link!");
+          await viewInfluencer();
+        });
+      });
+      return;
+    }
+    const url = refUrl(inf);
+    const share = encodeURIComponent(`Shop on AiPay through my link: ${url}`);
+    $("#main").innerHTML = `<a class="back" href="#/store">${ic("back")}Back</a>
+      <h1 class="page-h">Your influencer link</h1>
+      <div class="dash2">
+        <section class="card" style="display:grid;gap:14px">
+          <h2 style="margin:0">Share your link</h2>
+          <div class="side__domain" style="font-size:14px;margin:0;min-width:0">${ic("link")}<a style="overflow-wrap:anywhere;min-width:0" href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ""))}</a></div>
+          <div class="grid2"><button class="btn" type="button" id="cpRef">${ic("copy")} Copy link</button><a class="btn btn--line" href="https://wa.me/?text=${share}" target="_blank" rel="noopener">Share on WhatsApp</a></div>
+          <p class="hint" style="margin:0">It opens the AiPay store. Everyone who buys within ${inf.days} days of opening it earns you <b>1 point for every NGN ${inf.per}</b> of goods, once the seller confirms the payment.</p>
+          <div class="stats stats--3" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+            <div class="card" style="padding:12px"><small class="hint">People who opened it</small><b style="display:block;font-size:22px">${inf.visits.toLocaleString("en-NG")}</b><small class="hint">${inf.visits30} in 30 days</small></div>
+            <div class="card" style="padding:12px"><small class="hint">Paid purchases</small><b style="display:block;font-size:22px">${inf.purchases.toLocaleString("en-NG")}</b></div>
+            <div class="card" style="padding:12px"><small class="hint">Sales through you</small><b style="display:block;font-size:22px">${ngn(inf.points.spent)}</b></div>
+          </div>
+          <h2 style="margin:6px 0 0">Recent purchases through your link</h2>
+          ${
+            inf.recent.length
+              ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Store</th><th>Amount</th><th>Status</th><th>Points</th></tr></thead><tbody>${inf.recent
+                  .map(
+                    (o) =>
+                      `<tr><td>${esc(o.store)}<br><small class="hint">${fmtDate(o.at)}</small></td><td>${ngn(o.amount)}</td><td>${pill(o.status)}</td><td>${o.points ? "+" + o.points : "—"}</td></tr>`,
+                  )
+                  .join("")}</tbody></table></div>`
+              : `<p class="hint" style="margin:0">No purchases yet. Share your link to get started.</p>`
+          }
+        </section>
+        <section class="card"><h2>Your influencer points</h2>${pointsCard(SESSION.user.full_name, inf.points)}${tierNote("NGN " + inf.per + " bought through your link")}</section>
+      </div>`;
+    $("#cpRef").addEventListener("click", () => copy(url));
   }
 
   // ------------------------------------------------------------ buyer: store
@@ -883,6 +967,7 @@
       submit(e.target, async () => {
         const r = await POST("aipay/orders", {
           items: c.items.map((i) => ({ product_id: i.id, qty: i.qty })),
+          ref: refCode(),
           delivery: CO.delivery,
           ...(CO.delivery === "delivery"
             ? { address: CO.address }
@@ -1947,6 +2032,7 @@
     const user = SESSION && SESSION.user;
     document.title = (page ? page[0].toUpperCase() + page.slice(1) + " · " : "") + "AiPay";
     try {
+      if (page === "r" && a1) return await openRefLink(parseInt(a1, 10) || 0);
       if (page === "s" && a1) {
         if (user && !ME) await refreshMe();
         VIEW = "shop";
@@ -1962,7 +2048,7 @@
       }
       if (!ME) await refreshMe();
       if (["dashboard", "sales", "products", "setup", "welcome"].includes(page)) VIEW = "store";
-      if (["store", "orders"].includes(page)) VIEW = "shop";
+      if (["store", "orders", "influencer"].includes(page)) VIEW = "shop";
       if (!isMerchant()) VIEW = "shop";
       store.set("aipay-view", VIEW);
       if (VIEW === "store") {
@@ -1988,6 +2074,7 @@
         return;
       }
       if (page === "orders") return await viewOrders();
+      if (page === "influencer") return await viewInfluencer();
       if (page === "profile") return viewBuyerProfile(params.get("edit") === "1");
       if (page === "notifications") return await viewNotifications("shop");
       if (page === "settings") return viewSettings("shop");

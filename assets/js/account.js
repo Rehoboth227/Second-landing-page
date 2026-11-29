@@ -18,6 +18,7 @@
   const OPTIONS = [
     { product: "aipay", role: "customer", title: "Shop on AiPay", sub: "Buy from stores near you" },
     { product: "aipay", role: "merchant", title: "Sell on AiPay", sub: "Open your store", review: true },
+    { product: "aipay", role: "influencer", title: "Influence on AiPay", sub: "Share your link, earn points" },
     { product: "aimove", role: "customer", title: "Send with AiMove", sub: "Book deliveries and track them" },
     { product: "aimove", role: "rider", title: "Ride for AiMove", sub: "Deliver packages and earn", review: true },
     { product: "greenfed", role: "customer", title: "Eat well with GreenFed", sub: "Meal plans, groceries, community" },
@@ -61,6 +62,10 @@
       ["experience_years", "Years of experience", "number", true],
       ["profile_url", "LinkedIn or portfolio link", "url", false, "https://"],
       ["bio", "Short bio", "textarea", false],
+    ],
+    influencer: [
+      ["platform", "Where you post", "text", false, "e.g. Instagram, TikTok"],
+      ["handle", "Your handle", "text", false, "@yourname"],
     ],
     employer: [
       ["company_name", "Company name", "text", true],
@@ -809,7 +814,7 @@
         p === "rehohub"
           ? ["admin"]
           : {
-              aipay: ["customer", "merchant"],
+              aipay: ["customer", "merchant", "influencer"],
               aimove: ["customer", "rider"],
               greenfed: ["customer", "employee"],
               airise: ["customer", "trainer", "employer"],

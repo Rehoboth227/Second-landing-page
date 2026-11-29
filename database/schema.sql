@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id      INT UNSIGNED NOT NULL,
   product      ENUM('rehohub','aipay','aimove','greenfed','airise') NOT NULL,
-  role         ENUM('customer','rider','merchant','employee','trainer','employer','admin') NOT NULL,
+  role         ENUM('customer','rider','merchant','employee','trainer','employer','influencer','admin') NOT NULL,
   -- customers are approved automatically; riders, merchants, employees and trainers wait
   -- for an administrator; admins are created by invitation only
   status       ENUM('pending','approved','rejected','suspended') NOT NULL DEFAULT 'pending',
@@ -936,3 +936,24 @@ INSERT IGNORE INTO gf_settings (k, v) VALUES
   ('hub_address', 'GreenFed hub, Ikeja'),
   ('hub_state', 'Lagos'),
   ('hub_phone', '+2348000000000');
+
+-- ------------------------------------------------------------------ AiPay influencers (also in migrations-008-aipay-influencers.sql)
+-- Orders placed through an influencer's link. Points: 1 per NGN 100 of goods, once the seller confirms payment.
+CREATE TABLE IF NOT EXISTS aipay_referrals (
+  order_id       INT UNSIGNED NOT NULL,
+  influencer_id  INT UNSIGNED NOT NULL,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (order_id),
+  KEY aipay_ref_influencer (influencer_id),
+  CONSTRAINT fk_apref_order FOREIGN KEY (order_id) REFERENCES aipay_orders (id) ON DELETE CASCADE,
+  CONSTRAINT fk_apref_user FOREIGN KEY (influencer_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- How many people opened each influencer's link, per day.
+CREATE TABLE IF NOT EXISTS aipay_ref_visits (
+  influencer_id  INT UNSIGNED NOT NULL,
+  day            DATE         NOT NULL,
+  visits         INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (influencer_id, day),
+  CONSTRAINT fk_apvis_user FOREIGN KEY (influencer_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

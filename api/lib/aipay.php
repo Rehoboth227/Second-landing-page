@@ -35,6 +35,9 @@ const AIPAY_ORDER_STATUSES = ['awaiting_payment', 'payment_sent', 'processing', 
 const AIPAY_DIGITAL_EXTS = ['pdf', 'epub', 'mobi', 'azw3', 'mp3', 'm4a', 'm4b'];
 const AIPAY_DIGITAL_STOCK = 1000000; // digital products never run out
 const AIPAY_PAID = ['processing', 'ready', 'shipped', 'delivered'];
+// Influencers: 1 point for every NGN 100 of goods bought through their link (once the seller confirms payment).
+const AIPAY_REF_PER = 100;
+const AIPAY_REF_DAYS = 30; // how long a link is remembered in the buyer's browser
 
 // ------------------------------------------------------------------ helpers
 function aipay_membership(int $uid, string $role): ?array
@@ -270,6 +273,57 @@ function r_aipay_image(): never
     exit;
 }
 
+// ------------------------------------------------------------------ influencers
+function aipay_is_influencer(int $uid): bool
+{
+    $m = aipay_membership($uid, 'influencer');
+    return $m && $m['status'] === 'approved'
+        && (bool) row("SELECT 1 FROM users WHERE id = ? AND status IN ('active', 'warning')", [$uid]);
+}
+
+/** Points, visits and purchases made through an influencer's link. Buyers stay anonymous. */
+function aipay_influencer_summary(int $uid): array
+{
+    $paid = "FROM aipay_referrals r JOIN aipay_orders o ON o.id = r.order_id WHERE r.influencer_id = ? AND o.paid_at IS NOT NULL AND o.status <> 'cancelled'";
+    $sum = fn (string $extra = '', array $args = []) => (int) row("SELECT COALESCE(SUM(o.subtotal), 0) t $paid $extra", array_merge([$uid], $args))['t'];
+    $thisStart = gmdate('Y-m-01 00:00:00');
+    $lastStart = gmdate('Y-m-01 00:00:00', strtotime('first day of last month'));
+    $now = intdiv($sum('AND o.paid_at >= ?', [$thisStart]), AIPAY_REF_PER);
+    $last = intdiv($sum('AND o.paid_at >= ? AND o.paid_at < ?', [$lastStart, $thisStart]), AIPAY_REF_PER);
+    $total = $sum();
+    $u = row('SELECT full_name FROM users WHERE id = ?', [$uid]);
+    return [
+        'code' => $uid, 'slug' => trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($u['full_name'] ?? 'me')), '-'),
+        'points' => ['points' => intdiv($total, AIPAY_REF_PER), 'delta' => $last ? (int) round(($now - $last) / $last * 100) : ($now ? 100 : 0), 'spent' => $total],
+        'per' => AIPAY_REF_PER, 'days' => AIPAY_REF_DAYS,
+        'visits' => (int) row('SELECT COALESCE(SUM(visits), 0) n FROM aipay_ref_visits WHERE influencer_id = ?', [$uid])['n'],
+        'visits30' => (int) row('SELECT COALESCE(SUM(visits), 0) n FROM aipay_ref_visits WHERE influencer_id = ? AND day >= ?', [$uid, gmdate('Y-m-d', time() - 30 * 86400)])['n'],
+        'purchases' => (int) row("SELECT COUNT(*) n $paid", [$uid])['n'],
+        'recent' => array_map(fn ($o) => ['store' => $o['business_name'] ?: 'AiPay store', 'amount' => (int) $o['subtotal'], 'status' => $o['status'],
+            'points' => $o['paid_at'] && $o['status'] !== 'cancelled' ? intdiv((int) $o['subtotal'], AIPAY_REF_PER) : 0, 'at' => $o['created_at']],
+            q('SELECT o.subtotal, o.status, o.paid_at, o.created_at, s.business_name FROM aipay_referrals r JOIN aipay_orders o ON o.id = r.order_id
+               LEFT JOIN aipay_stores s ON s.user_id = o.merchant_id WHERE r.influencer_id = ? ORDER BY o.id DESC LIMIT 30', [$uid])->fetchAll()),
+    ];
+}
+
+/** Someone opened an influencer's link: count the visit and tell the page whose link it is. Public. */
+function r_aipay_ref(): never
+{
+    rate_limit('aipay-ref:' . client_ip(), 120, 3600);
+    $id = int_in('code');
+    if (!$id || !aipay_is_influencer($id)) {
+        ok(['valid' => false]);
+    }
+    $seen = $_SESSION['aipay_ref_seen'] ?? [];
+    if (!in_array($id, $seen, true) && count($seen) < 200) {
+        $seen[] = $id;
+        $_SESSION['aipay_ref_seen'] = $seen;
+        q('INSERT INTO aipay_ref_visits (influencer_id, day, visits) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE visits = visits + 1', [$id, gmdate('Y-m-d')]);
+    }
+    $name = row('SELECT full_name FROM users WHERE id = ?', [$id])['full_name'] ?? '';
+    ok(['valid' => true, 'code' => $id, 'name' => explode(' ', $name)[0], 'days' => AIPAY_REF_DAYS]);
+}
+
 // ------------------------------------------------------------------ digital products: files
 function aipay_files_cfg(): array
 {
@@ -327,6 +381,9 @@ function r_aipay_me(): never
         'buyer' => aipay_points_summary('buyer_id', $uid, 100),
         'store' => null,
     ];
+    if (aipay_is_influencer($uid)) {
+        $out['influencer'] = aipay_influencer_summary($uid);
+    }
     $m = aipay_membership($uid, 'merchant');
     if ($m) {
         $s = aipay_store($uid);
@@ -741,6 +798,10 @@ function r_aipay_order_create(): never
         } else {
             q('UPDATE aipay_products SET stock = stock - ? WHERE id = ?', [$qty, (int) $p['id']]);
         }
+    }
+    $ref = int_in('ref');
+    if ($ref && $ref !== $uid && $ref !== $merchant && aipay_is_influencer($ref)) {
+        q('INSERT INTO aipay_referrals (order_id, influencer_id) VALUES (?, ?)', [$oid, $ref]);
     }
     if ($amFare) {
         amp_create('aipay', $oid, $uid, $amFrom, $amTo, mb_substr(implode(', ', array_map(fn ($p) => $want[(int) $p['id']] . ' × ' . $p['name'], $rows)), 0, 150), $amFare);

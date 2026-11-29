@@ -8,7 +8,7 @@ declare(strict_types=1);
 // ------------------------------------------------------------------ products and roles
 // Which roles can exist in each product, and which need an administrator's approval.
 const PRODUCTS = [
-    'aipay'    => ['name' => 'AiPay',    'roles' => ['customer', 'merchant']],
+    'aipay'    => ['name' => 'AiPay',    'roles' => ['customer', 'merchant', 'influencer']],
     'aimove'   => ['name' => 'AiMove',   'roles' => ['customer', 'rider']],
     'greenfed' => ['name' => 'GreenFed', 'roles' => ['customer', 'employee']],
     'airise'   => ['name' => 'AiRise',   'roles' => ['customer', 'trainer', 'employer']],
@@ -16,7 +16,7 @@ const PRODUCTS = [
 const NEEDS_APPROVAL = ['rider', 'merchant', 'employee', 'trainer', 'employer'];
 const ROLE_NAMES = [
     'customer' => 'Customer', 'rider' => 'Rider', 'merchant' => 'Merchant',
-    'employee' => 'Employee', 'trainer' => 'Trainer', 'employer' => 'Employer', 'admin' => 'Administrator',
+    'employee' => 'Employee', 'trainer' => 'Trainer', 'employer' => 'Employer', 'influencer' => 'Influencer', 'admin' => 'Administrator',
 ];
 const EMPLOYEE_TYPES = [
     'nutritionist' => 'Nutritionist', 'supply_manager' => 'Supply manager',
@@ -419,6 +419,10 @@ function clean_details(string $role, mixed $raw): array
                 $out['profile_url'] = $url;
             }
             $opt('bio', 600);
+            break;
+        case 'influencer':
+            $opt('platform', 40);
+            $opt('handle', 80);
             break;
         case 'employer':
             $need('company_name', 2, 120, 'your company name');

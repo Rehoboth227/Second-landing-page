@@ -481,6 +481,11 @@ textarea.inp {
   width: 40px;
   height: auto;
 }
+/* The AiMove logo (mark + wordmark) */
+.logo--word img {
+  width: auto;
+  height: 44px;
+}
 .auth__art h2 {
   font-size: clamp(30px, 3.4vw, 44px);
   font-weight: 800;

@@ -477,7 +477,7 @@
   function authShell(inner) {
     return `<div class="auth">
       <aside class="auth__art">
-        <a class="logo" href="#/welcome"><img src="../assets/img/aimove/mark-white.png" alt="" width="399" height="400"><span>AiMove</span></a>
+        <a class="logo logo--word" href="#/welcome"><img src="../assets/img/aimove/logo-white.svg" alt="AiMove" width="1798" height="512"></a>
         <div><h2>Send it. Track it. Done.</h2><p>Book verified riders, pay a guaranteed price and follow every delivery live.</p>
           <ul class="auth__points"><li>${ic("bike")}Instant, same-day and scheduled delivery</li><li>${ic("shield")}Verified riders and PIN-confirmed drop-off</li><li>${ic("wallet")}Pay from your wallet; money is held in escrow</li></ul></div>
         <small style="opacity:.75">A Rehohub product, delivered by RehoTrans · <a href="../index.html" style="text-decoration:underline">rehohub.com</a></small>
@@ -574,7 +574,7 @@
     const tabs = TABS[r].map(([h, i, t]) => `<a href="${h}"${cur(h)}>${ic(i)}<span>${t}</span></a>`).join("");
     return `<div class="app">
       <aside class="side" aria-label="AiMove navigation">
-        <a class="logo" href="${NAV[r][0][0]}"><img src="../assets/img/aimove/mark.png" alt="" width="399" height="400"><span>AiMove</span></a>
+        <a class="logo logo--word" href="${NAV[r][0][0]}"><img src="../assets/img/aimove/logo.svg" alt="AiMove" width="1798" height="512"></a>
         <nav class="nav" aria-label="Main"><h2>${r === "admin" ? "Operations" : r === "rider" ? "Rider" : "Menu"}</h2><ul>${nav}</ul></nav>
         <div class="side__foot">
           ${
@@ -712,7 +712,11 @@
     const hour =
       d.type === "SCHEDULED"
         ? parseInt(d.slot, 10)
-        : Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Africa/Lagos" }).format(new Date()));
+        : Number(
+            new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Africa/Lagos" }).format(
+              new Date(),
+            ),
+          );
     d.fare = fare({ kg: d.kg, km: d.km, type: d.type, hour, vehicle: d.vehicle, worth: d.worth });
     return d;
   }

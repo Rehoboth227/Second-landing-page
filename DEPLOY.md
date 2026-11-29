@@ -390,6 +390,41 @@ delivery and sees it in AiMove too.
   by itself.
 - If an order is cancelled before dispatch, a paid fare goes back to the buyer's AiMove wallet.
 
+## Updating a site that is already live: AiPay influencers, AiMove logo, AiRise pages (November 2026)
+
+Run this **after** migrations 001 to 007.
+
+1. cPanel → **phpMyAdmin** → your Rehohub database → **SQL** tab. Paste everything from
+   `database/migrations-008-aipay-influencers.sql` and press **Go**. It adds the "influencer" role and two
+   small tables. It is safe to run twice.
+2. Upload the new files as usual. Delete `assets/img/aimove/mark-white.png` from the server if it is there
+   (no longer used).
+
+**AiPay influencers.**
+
+- Anyone can become an influencer: pick **Influence on AiPay** when signing up, add it in **My account**, or
+  open **Earn as an influencer** in the AiPay menu. **No approval is needed**, like shoppers. Influencers keep
+  shopping on AiPay like everyone else.
+- Each influencer gets their own link, for example `https://yoursite/products/aipay.html#/r/12-ada-styles`.
+  It opens the general AiPay store with a short "You're shopping through Ada's link" welcome. The link is
+  remembered on the follower's phone for **30 days**.
+- Every order placed in that time earns the influencer **1 point for every NGN 100 of goods** (the delivery
+  fare doesn't count) on their influencer card, **once the seller confirms the payment**. Cancelled orders earn
+  nothing, and an influencer's own purchases don't count. The buyer still earns their own shopper points.
+- The influencer page shows the link (with Copy and WhatsApp buttons), how many people opened it, paid
+  purchases, sales and the points card (VIP, VVIP from 10,000, VVIP Black from 50,000 points). Buyers' names
+  are never shown to influencers.
+- To change the rate or the 30 days, edit `AIPAY_REF_PER` and `AIPAY_REF_DAYS` at the top of
+  `api/lib/aipay.php`.
+
+**AiMove logo.** The logo files are in `assets/img/aimove/`: `logo.svg` (for light backgrounds),
+`logo-white.svg` (for dark backgrounds), `mark.svg` (the square icon) and PNG copies (`logo.png`,
+`logo-white.png`, `mark.png`, and `mark-1024.png` for app stores). The AiMove app and its browser tab use them.
+
+**AiRise information pages.** The pages in `services/rheti/` no longer link to the AiRise dashboard or the
+trainer studio, so they are information only. Trainers apply with **Apply to teach on AiRise** (it opens
+sign-up with the trainer role). The AiRise app itself is unchanged at `products/airise.html`.
+
 ## Invitations and approvals
 
 **Approvals** (Admin console → Applications) are for people who **sign up themselves** for a role that needs
@@ -442,12 +477,12 @@ offline.
 
 ## Who can do what
 
-| Person                                                        | How they get access                                                                       | What they can see and do                                              |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Customer (shopper, sender, GreenFed customer, AiRise learner) | Signs up → confirms email → **approved automatically**                                    | Their own account and the customer side of each product they joined   |
-| Rider, merchant, GreenFed employee, AiRise trainer            | Signs up or adds the role in My account → confirms email → **waits for an administrator** | Nothing on that side until approved; then only that side              |
-| Product administrator (e.g. GreenFed admin)                   | **Invitation only**, sent by a super administrator                                        | Applications, invitations and approvals **for that product only**     |
-| Super administrator                                           | The one-time setup (you), then **invitation only**                                        | Everything: all applications, all users, account status, activity log |
+| Person                                                                          | How they get access                                                                       | What they can see and do                                              |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Customer (shopper, sender, GreenFed customer, AiRise learner, AiPay influencer) | Signs up → confirms email → **approved automatically**                                    | Their own account and the customer side of each product they joined   |
+| Rider, merchant, GreenFed employee, AiRise trainer                              | Signs up or adds the role in My account → confirms email → **waits for an administrator** | Nothing on that side until approved; then only that side              |
+| Product administrator (e.g. GreenFed admin)                                     | **Invitation only**, sent by a super administrator                                        | Applications, invitations and approvals **for that product only**     |
+| Super administrator                                                             | The one-time setup (you), then **invitation only**                                        | Everything: all applications, all users, account status, activity log |
 
 - Account status (Admin console → **Users**): **active, warning, suspended, banned, deactivated**.
   Suspending, banning or deactivating signs the person out **everywhere immediately**.

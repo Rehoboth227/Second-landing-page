@@ -13,6 +13,7 @@
     merchant: "Merchant",
     employee: "Employee",
     trainer: "Trainer",
+    influencer: "Influencer",
     employer: "Employer",
     admin: "Administrator",
   };
@@ -20,6 +21,7 @@
   const ROLE_LABEL = {
     "aipay:customer": "Shopper",
     "aipay:merchant": "Merchant",
+    "aipay:influencer": "Influencer",
     "aimove:customer": "Customer",
     "aimove:rider": "Rider",
     "greenfed:customer": "Customer",
@@ -32,6 +34,7 @@
   const OPEN = {
     "aipay:customer": "products/aipay.html",
     "aipay:merchant": "products/aipay.html",
+    "aipay:influencer": "products/aipay.html#/influencer",
     "aimove:customer": "products/aimove.html",
     "aimove:rider": "products/aimove.html",
     "aimove:admin": "products/aimove.html",
