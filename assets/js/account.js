@@ -224,7 +224,9 @@
     const f = $("#login");
     const next = RH.safeNext(params.get("next"), RH.url("account/index.html"));
     const s = await RH.session().catch((e) => (note(f, e.message, "bad"), null));
-    if (s && s.user) return location.replace(next);
+    // ?switch=1 (from an invitation): let them sign in as another account instead of bouncing back.
+    if (s && s.user && !params.get("switch")) return location.replace(next);
+    if (params.get("email")) f.email.value = params.get("email");
     $("[data-register]").href = RH.url(
       "account/register.html" + (params.get("next") ? "?next=" + encodeURIComponent(params.get("next")) : ""),
     );
@@ -386,9 +388,19 @@
       location.href =
         info.role === "admin" ? "admin.html" : RH.url(RH.OPEN[info.product + ":" + info.role] || "account/index.html");
     };
+    // Signed in as someone else in this browser (e.g. the administrator who sent the invitation):
+    // sign out first, otherwise the sign-in page would send them straight back here.
+    const signIn = `login.html?switch=1&email=${encodeURIComponent(info.email)}&next=${encodeURIComponent(location.pathname)}`;
+    if (info.signed_in_as && !info.signed_in_as_invitee) {
+      out.innerHTML = `<h1>You're invited</h1><p>This invitation to join as <b>${what}</b> is for <b>${esc(info.email)}</b>, but this browser is signed in as <b>${esc(info.signed_in_as)}</b>.</p>
+        <p class="mute">If you are the administrator who sent it, forward the email to ${esc(info.email)} instead, or open the link in a private window.</p>
+        <button class="btn btn--block" type="button" id="switch">Sign out and continue as ${esc(info.email)}</button>`;
+      $("#switch").addEventListener("click", () => RH.logout(info.account_exists ? signIn : location.pathname));
+      return;
+    }
     if (info.account_exists && !info.signed_in_as_invitee) {
       out.innerHTML = `<h1>You're invited</h1><p>You've been invited to join as <b>${what}</b>. You already have a Rehohub account with <b>${esc(info.email)}</b>. Sign in with it to accept.</p>
-        <a class="btn btn--block" href="login.html?next=${encodeURIComponent(location.pathname)}">Sign in to accept</a>`;
+        <a class="btn btn--block" href="${signIn}">Sign in to accept</a>`;
       return;
     }
     if (info.account_exists) {

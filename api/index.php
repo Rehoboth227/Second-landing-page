@@ -513,6 +513,8 @@ function r_invite_check(): never
         'role' => $d['role'],
         'account_exists' => (bool) row('SELECT 1 FROM users WHERE email = ?', [$t['email']]),
         'signed_in_as_invitee' => $me && norm_email($me['email']) === norm_email($t['email']),
+        // Who this browser is signed in as (their own email), so the page can offer to switch accounts.
+        'signed_in_as' => $me ? $me['email'] : null,
     ]);
 }
 
