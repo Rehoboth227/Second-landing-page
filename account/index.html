@@ -50,6 +50,14 @@
             <h2 id="h-roles">Your products and roles</h2>
             <div id="roles"><p class="mute">Loading…</p></div>
           </section>
+          <section class="card" aria-labelledby="h-docs" id="docs-card" hidden>
+            <h2 id="h-docs">Documents for your applications</h2>
+            <p class="mute" style="margin: 0; font-size: 14px">
+              Our team checks these before approving. Use a PDF or a clear photo (JPG, PNG or WebP), up to 10 MB each.
+              Only you and the administrators reviewing your application can open them.
+            </p>
+            <div id="docs"></div>
+          </section>
           <section class="card" aria-labelledby="h-apply">
             <h2 id="h-apply">Add a product or role</h2>
             <p class="mute" style="margin: 0; font-size: 14px">
@@ -83,7 +91,11 @@
               <button class="btn btn--line" type="submit">Save</button>
             </form>
           </section>
-          <section class="card" aria-labelledby="h-pw">
+          <section class="card" aria-labelledby="h-signin" id="signin" hidden>
+            <h2 id="h-signin">Ways to sign in</h2>
+            <div data-signin></div>
+          </section>
+          <section class="card" aria-labelledby="h-pw" id="pw-card">
             <h2 id="h-pw">Change password</h2>
             <form id="password" novalidate>
               <label class="field"

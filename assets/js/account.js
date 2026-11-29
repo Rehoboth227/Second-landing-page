@@ -222,6 +222,53 @@
   });
   const clearHash = () => history.replaceState(null, "", location.pathname + location.search);
 
+  // ---------------------------------------------------------------- Google and Facebook sign-in
+  const SOCIAL_ICON = {
+    google: `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`,
+    facebook: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M24 12a12 12 0 1 0-13.88 11.85v-8.38H7.08V12h3.04V9.36c0-3 1.79-4.67 4.53-4.67 1.31 0 2.68.24 2.68.24v2.95h-1.51c-1.49 0-1.95.92-1.95 1.87V12h3.32l-.53 3.47h-2.79v8.38A12 12 0 0 0 24 12z"/><path fill="#fff" d="M16.67 15.47 17.2 12h-3.32V9.75c0-.95.46-1.87 1.95-1.87h1.51V4.93s-1.37-.24-2.68-.24c-2.74 0-4.53 1.66-4.53 4.67V12H7.08v3.47h3.04v8.38a12.1 12.1 0 0 0 3.76 0v-8.38z"/></svg>`,
+  };
+  const SOCIAL_NAME = { google: "Google", facebook: "Facebook" };
+  const SOCIAL_MSG = {
+    cancelled: (p) => `${p} sign-in was cancelled.`,
+    expired: () => "That took too long or was opened in another browser. Please try again.",
+    failed: (p) => `We couldn't confirm your ${p} account. Please try again, or use your email and password.`,
+    blocked: () => "This account cannot sign in. Please contact info@rehohub.com.",
+    no_email: (p) =>
+      `Your ${p} account didn't share a confirmed email address, so we can't use it. Please sign up or sign in with your email instead.`,
+    link_needed: (p) =>
+      `You already have a Rehohub account with that email. Sign in with your password below, then connect ${p} in My account (Ways to sign in).`,
+  };
+  let SIGN_IN_WITH = {};
+  /** Renders "Continue with Google / Facebook" into box when switched on. pick() gives the chosen role, if any. */
+  function socialButtons(box, intent, s, pick = () => "") {
+    const on = Object.entries((s && s.sign_in_with) || {}).filter(([, v]) => v);
+    if (!box || !on.length) return;
+    box.hidden = false;
+    const or = `<div class="or">or</div>`;
+    const btns = on
+      .map(
+        ([p]) =>
+          `<button type="button" class="btn btn--block btn--social" data-social-go="${p}">${SOCIAL_ICON[p]}Continue with ${SOCIAL_NAME[p]}</button>`,
+      )
+      .join("");
+    box.innerHTML = intent === "login" ? btns + or : or + btns;
+    box.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-social-go]");
+      if (!b) return;
+      b.disabled = true;
+      try {
+        const r = await RH.call("auth/social/start", {
+          method: "POST",
+          body: { provider: b.dataset.socialGo, intent, next: params.get("next") || "", pick: pick() },
+        });
+        location.href = r.url;
+      } catch (err) {
+        b.disabled = false;
+        toast(err.message);
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- pages
   const P = {};
 
@@ -232,6 +279,14 @@
     // ?switch=1 (from an invitation): let them sign in as another account instead of bouncing back.
     if (s && s.user && !params.get("switch")) return location.replace(next);
     if (params.get("email")) f.email.value = params.get("email");
+    socialButtons($("[data-social]"), "login", s);
+    const why = params.get("social");
+    if (why && SOCIAL_MSG[why]) {
+      const m = $("[data-social-msg]");
+      m.hidden = false;
+      m.className = "note " + (why === "link_needed" ? "note--warn" : "note--bad");
+      m.textContent = SOCIAL_MSG[why](SOCIAL_NAME[params.get("provider")] || "Social");
+    }
     $("[data-register]").href = RH.url(
       "account/register.html" + (params.get("next") ? "?next=" + encodeURIComponent(params.get("next")) : ""),
     );
@@ -264,10 +319,31 @@
     });
   };
 
-  P.register = () => {
+  P.register = async () => {
     const f = $("#register");
     const pre = params.get("product") && params.get("role") ? params.get("product") + ":" + params.get("role") : "";
     $("[data-roles]").innerHTML = roleChooser("pick", pre);
+    const pickNow = () => (f.querySelector("[name=pick]:checked") || {}).value || "";
+    // Coming back from Google/Facebook: their name and confirmed email are waiting on the server.
+    let social = null;
+    if (params.get("social")) {
+      try {
+        social = (await RH.call("auth/social/pending")).pending;
+      } catch (e) {}
+      if (social) {
+        const as = $("[data-social-as]");
+        as.hidden = false;
+        as.innerHTML = `Signing up with ${esc(social.provider_name)} as <b>${esc(social.email)}</b>. No password needed. <a href="register.html">Use email instead</a>`;
+        f.full_name.value = social.name;
+        f.email.value = social.email;
+        f.email.readOnly = true;
+        $("[data-pw-fields]").hidden = true;
+        f.password.required = f.password2.required = false;
+      } else {
+        note(f, "That took too long. Choose Google or Facebook again, or sign up with your email.", "bad");
+      }
+    }
+    if (!social) socialButtons($("[data-social]"), "register", await RH.session().catch(() => null), pickNow);
     const syncDetails = () => {
       const v = (f.querySelector("[name=pick]:checked") || {}).value || "";
       const role = v.split(":")[1];
@@ -280,6 +356,27 @@
     f.addEventListener("submit", (e) => {
       e.preventDefault();
       submitting(f, async () => {
+        if (social) {
+          const [product, role] = (pickNow() || ":").split(":");
+          const r = await RH.call("auth/social/complete", {
+            method: "POST",
+            body: {
+              full_name: f.full_name.value,
+              phone: f.phone.value,
+              product,
+              role,
+              details: readDetails(f),
+              accept_terms: f.accept_terms.checked,
+            },
+          });
+          const docs = r.user.memberships.some(
+            (m) => m.status === "pending" && ["rider", "merchant", "employee", "employer", "trainer"].includes(m.role),
+          );
+          location.href = docs
+            ? RH.url("account/index.html#docs")
+            : RH.safeNext(params.get("next"), RH.url(RH.OPEN[product + ":" + role] || "account/index.html"));
+          return r;
+        }
         if (f.password.value !== f.password2.value) {
           throw new RH.ApiError("The passwords don't match.", "invalid", { password2: "The passwords don't match." });
         }
@@ -329,6 +426,7 @@
       const ready = s.user.memberships.filter((m) => m.status === "approved");
       out.innerHTML = `<div class="big-ico" aria-hidden="true">✓</div><h1 class="center" tabindex="-1">Email confirmed</h1>
         ${pending.length ? `<div class="note note--warn">Your ${pending.map((m) => esc(label(m.product, m.role))).join(", ")} application is now with our team. We'll email you when it's approved.</div>` : ""}
+        ${pending.some((m) => ["rider", "merchant", "employee", "employer", "trainer"].includes(m.role)) ? `<a class="btn btn--block" href="index.html#docs">Upload your documents</a>` : ""}
         ${ready.map((m) => `<a class="btn btn--block" href="${RH.url(RH.OPEN[m.product + ":" + m.role] || "account/index.html")}">Open ${esc(RH.PRODUCT_NAME[m.product])}</a>`).join("")}
         <a class="btn btn--ghost btn--block" href="index.html">Go to My account</a>`;
       $("h1", out).focus();
@@ -482,6 +580,7 @@
     }
     $$("[data-admin-link]").forEach((a) => (a.hidden = !(s.user.super_admin || s.user.admin_products.length)));
     $$("[data-logout]").forEach((b) => (b.onclick = () => RH.logout()));
+    SIGN_IN_WITH = s.sign_in_with || {};
     return s.user;
   }
 
@@ -514,10 +613,12 @@
             })
             .join("")}</ul>`
         : `<p class="mute">Nothing yet. Add a product below.</p>`;
+      loadDocs();
       const have = ms.filter((m) => m.status !== "rejected").map((m) => m.product + ":" + m.role);
       const want = (new URLSearchParams(location.hash.slice(1)).get("apply") || "").replace(/[^a-z:]/g, "");
       $("[data-apply-roles]").innerHTML = roleChooser("pick", have.includes(want) ? "" : want, have);
       $("[data-apply-details]").innerHTML = "";
+      drawSignIn(user);
       const pf = $("#profile");
       pf.full_name.value = user.full_name;
       pf.phone.value = user.phone || "";
@@ -526,6 +627,156 @@
         $("#apply").scrollIntoView({ block: "start" });
       }
     };
+    // Google / Facebook connections, and a password for accounts made with them.
+    function drawSignIn(user) {
+      const on = Object.entries(SIGN_IN_WITH)
+        .filter(([, v]) => v)
+        .map(([p]) => p);
+      const linked = user.social && !Array.isArray(user.social) ? user.social : {};
+      $("#pw-card").hidden = !user.password_set;
+      $("#signin").hidden = !on.length && user.password_set;
+      const why = params.get("social");
+      const prov = SOCIAL_NAME[params.get("provider")] || "";
+      $("[data-signin]").innerHTML =
+        (why === "linked"
+          ? `<div class="note note--ok">${esc(prov)} is connected. You can now sign in with it.</div>`
+          : "") +
+        (why === "taken"
+          ? `<div class="note note--bad">That ${esc(prov)} account is already connected to another Rehohub account.</div>`
+          : "") +
+        `<ul class="list">${on
+          .map(
+            (p) =>
+              `<li><div><b>${SOCIAL_NAME[p]}</b><small>${p in linked ? "Connected" + (linked[p] ? " · " + esc(linked[p]) : "") : "Not connected"}</small></div>${
+                p in linked
+                  ? `<button type="button" class="btn btn--ghost btn--sm" data-unlink="${p}">Disconnect</button>`
+                  : `<button type="button" class="btn btn--sm btn--social" data-link="${p}">${SOCIAL_ICON[p]}Connect</button>`
+              }</li>`,
+          )
+          .join("")}<li><div><b>Password</b><small>${
+          user.password_set
+            ? "Set. You can change it below."
+            : "Not set yet. You sign in with " +
+              Object.keys(linked)
+                .map((p) => SOCIAL_NAME[p])
+                .join(" or ") +
+              "."
+        }</small></div>${user.password_set ? "" : `<button type="button" class="btn btn--line btn--sm" data-setpw>Email me a link to set a password</button>`}</li></ul>`;
+      if (location.hash === "#signin") $("#signin").scrollIntoView({ block: "start" });
+    }
+    document.addEventListener("click", async (e) => {
+      const l = e.target.closest("[data-link]");
+      const u = e.target.closest("[data-unlink]");
+      const sp = e.target.closest("[data-setpw]");
+      if (!l && !u && !sp) return;
+      try {
+        if (l) {
+          l.disabled = true;
+          const r = await RH.call("auth/social/start", {
+            method: "POST",
+            body: { provider: l.dataset.link, intent: "link" },
+          });
+          location.href = r.url;
+        } else if (u) {
+          if (!confirm(`Disconnect ${SOCIAL_NAME[u.dataset.unlink]}? You won't be able to sign in with it.`)) return;
+          const r = await RH.call("me/social/unlink", { method: "POST", body: { provider: u.dataset.unlink } });
+          history.replaceState(null, "", location.pathname);
+          draw(r.user);
+          toast(r.message);
+        } else {
+          sp.disabled = true;
+          await RH.call("auth/forgot", { method: "POST", body: { email: $("[data-email]").textContent } });
+          toast("We've emailed you a link to choose a password.");
+        }
+      } catch (err) {
+        if (l) l.disabled = false;
+        if (sp) sp.disabled = false;
+        toast(err.message);
+      }
+    });
+
+    // Documents for applications (ID, licence, CAC / SMEDAN certificate, CV...), sent in 4 MB pieces.
+    const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+    async function loadDocs() {
+      let r;
+      try {
+        r = await RH.call("me/docs");
+      } catch (e) {
+        return;
+      }
+      $("#docs-card").hidden = !r.items.length;
+      const accept = r.types.map((t) => "." + t).join(",");
+      $("#docs").innerHTML = r.items
+        .map((it) => {
+          const rules = it.rules
+            .map((ru) => {
+              const files = it.files.filter((f) => f.kind === ru.kind);
+              return `<li class="doc"><div class="doc__head"><b>${esc(ru.label)}</b><span class="st st--${ru.required ? (files.length ? "approved" : "pending") : "active"}">${
+                ru.required ? (files.length ? "added" : "needed") : "optional"
+              }</span></div><small>${esc(ru.hint)}</small>${files
+                .map(
+                  (f) =>
+                    `<div class="doc__file"><a href="${RH.url("api/me/docs/file?id=" + f.id)}" target="_blank" rel="noopener">${esc(f.name)}</a><small>${kb(f.size)}</small>${
+                      it.locked
+                        ? ""
+                        : `<button type="button" class="btn btn--ghost btn--sm" data-doc-del="${f.id}" aria-label="Remove ${esc(f.name)}">Remove</button>`
+                    }</div>`,
+                )
+                .join("")}${
+                it.locked
+                  ? ""
+                  : `<label class="btn btn--line btn--sm doc__add">${files.length ? "Add another file" : "Upload"}<input type="file" class="sr-only" accept="${accept}" data-doc-up="${it.membership_id}:${ru.kind}" aria-label="Upload ${esc(ru.label)}"></label><small data-doc-prog="${it.membership_id}:${ru.kind}" role="status"></small>`
+              }</li>`;
+            })
+            .join("");
+          const state = it.locked
+            ? `<div class="note note--ok">Approved. Contact us if a document needs changing.</div>`
+            : it.missing.length
+              ? `<div class="note note--warn">Still needed: ${esc(it.missing.join(", "))}.</div>`
+              : `<div class="note note--ok">All required documents are in.${it.status === "pending" ? " Our team will review your application." : ""}</div>`;
+          return `<div class="docs-app"><h3>${esc(label(it.product, it.role))} <span class="st st--${it.status}">${it.status}</span></h3>${state}<ul class="list">${rules}</ul></div>`;
+        })
+        .join("");
+      if (location.hash === "#docs") $("#docs-card").scrollIntoView({ block: "start" });
+    }
+    document.addEventListener("change", async (e) => {
+      const inp = e.target.closest("[data-doc-up]");
+      if (!inp || !inp.files[0]) return;
+      const file = inp.files[0];
+      const [mid, kind] = inp.dataset.docUp.split(":");
+      const prog = $(`[data-doc-prog="${inp.dataset.docUp}"]`);
+      inp.disabled = true;
+      try {
+        const st = await RH.call("me/docs/start", {
+          method: "POST",
+          body: { membership_id: Number(mid), kind, name: file.name, size: file.size },
+        });
+        let off = 0;
+        while (off < file.size) {
+          const r = await RH.raw(`me/docs/chunk?id=${st.id}&offset=${off}`, file.slice(off, off + st.chunk));
+          off = r.received;
+          prog.textContent = `Uploading ${Math.round((off / file.size) * 100)}%`;
+        }
+        toast("Uploaded.");
+        await loadDocs();
+      } catch (err) {
+        prog.textContent = "";
+        inp.disabled = false;
+        inp.value = "";
+        toast(err.message);
+      }
+    });
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-doc-del]");
+      if (!b || !confirm("Remove this file?")) return;
+      try {
+        await RH.call("me/docs/delete", { method: "POST", body: { id: Number(b.dataset.docDel) } });
+        await loadDocs();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
     const syncApply = () => {
       const v = ($("#apply [name=pick]:checked") || {}).value || "";
       $("[data-apply-details]").innerHTML = detailFields(v.split(":")[1]);
@@ -541,7 +792,13 @@
         const r = await RH.call("me/memberships", { method: "POST", body: { product, role, details: readDetails(f) } });
         history.replaceState(null, "", location.pathname);
         draw(r.user);
-        note(f, r.message);
+        note(
+          f,
+          r.message +
+            (["rider", "merchant", "employee", "employer"].includes(role)
+              ? " Upload your documents above so we can check them."
+              : ""),
+        );
       });
     });
     $("#profile").addEventListener("submit", (e) => {
@@ -637,6 +894,7 @@
                       ? `<dt>Reviewed</dt><dd>${fmt(m.reviewed_at)}${m.reviewer ? " by " + esc(m.reviewer) : ""}${m.review_note ? " · " + esc(m.review_note) : ""}</dd>`
                       : ""
                   }</dl>
+                  ${appDocs(m)}
                   ${!self ? aipayFeeButtons(m) : ""}
                   ${
                     self
@@ -644,7 +902,11 @@
                       : `<div class="row">${(acts || [])
                           .map(
                             ([d, t, c]) =>
-                              `<button class="btn btn--sm ${c}" data-decide="${d}" data-id="${m.id}" data-who="${esc(m.full_name)}">${t}</button>`,
+                              `<button class="btn btn--sm ${c}" data-decide="${d}" data-id="${m.id}" data-who="${esc(m.full_name)}"${
+                                d === "approve" && m.docs && m.docs.missing.length
+                                  ? ` data-missing="${esc(m.docs.missing.join(", "))}"`
+                                  : ""
+                              }>${t}</button>`,
                           )
                           .join("")}</div>`
                   }</article>`;
@@ -685,6 +947,29 @@
         rows.push(["Payout account", s.bank]);
       }
       return rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    }
+    // Documents uploaded with the application; each view is recorded in the activity log.
+    function appDocs(m) {
+      const d = m.docs;
+      if (!d || !d.rules.length) return "";
+      const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+      return `<div class="docs-app"><h3>Documents ${
+        d.missing.length
+          ? `<span class="st st--pending">missing: ${esc(d.missing.join(", "))}</span>`
+          : `<span class="st st--approved">all required in</span>`
+      }</h3><ul class="list">${d.rules
+        .map((ru) => {
+          const files = d.files.filter((f) => f.kind === ru.kind);
+          return `<li class="doc"><div class="doc__head"><b>${esc(ru.label)}</b><small>${ru.required ? "required" : "optional"}</small></div><div class="doc-files">${
+            files
+              .map(
+                (f) =>
+                  `<a href="${RH.url("api/admin/docs/file?id=" + f.id)}" target="_blank" rel="noopener">${esc(f.name)}</a> <small>${kb(f.size)} · ${fmt(f.at)}</small>`,
+              )
+              .join("") || `<small class="mute">Not uploaded</small>`
+          }</div></li>`;
+        })
+        .join("")}</ul></div>`;
     }
     function aipayFeeButtons(m) {
       const s = m.aipay_store;
@@ -733,6 +1018,11 @@
       $("[data-note-label]", dlg).textContent =
         b.dataset.decide === "reject" ? "Reason (sent to the applicant)" : "Note (optional, sent to the applicant)";
       f.note.value = "";
+      const warn = $("[data-dlg-warn]", dlg);
+      warn.hidden = !b.dataset.missing;
+      warn.textContent = b.dataset.missing
+        ? `Documents missing: ${b.dataset.missing}. Approve only if you have checked them another way.`
+        : "";
       clearErrors(f);
       dlg.showModal();
     });
@@ -922,7 +1212,7 @@
           r.items
             .map(
               (d) =>
-                `<article class="app-item"><div class="app-item__head"><div><b>${esc(d.title)}</b> · <span class="mute">${esc(d.folder)}</span><br><small>${esc(d.learner)} (${esc(d.email)}) · ${esc([d.profile.course, d.profile.institution].filter(Boolean).join(", ") || "no course given")}${d.profile.cgpa !== null ? " · CGPA " + d.profile.cgpa + "/" + d.profile.scale : ""} · added ${fmt(d.at)}</small></div><span class="st st--${d.status === "verified" ? "approved" : d.status === "rejected" ? "rejected" : "pending"}">${esc(d.status)}</span></div>
+                `<article class="app-item"><div class="app-item__head"><div><b>${esc(d.title)}</b>${d.grade ? " · grade <b>" + esc(d.grade) + "</b>" : ""} · <span class="mute">${esc(d.folder)}</span><br><small>${esc(d.learner)} (${esc(d.email)}) · ${esc([d.profile.course, d.profile.institution].filter(Boolean).join(", ") || "no course given")}${d.profile.cgpa !== null ? " · CGPA " + d.profile.cgpa + "/" + d.profile.scale : ""} · added ${fmt(d.at)}</small></div><span class="st st--${d.status === "verified" ? "approved" : d.status === "rejected" ? "rejected" : "pending"}">${esc(d.status)}</span></div>
                 <div class="row"><a class="btn btn--sm btn--ghost" href="${esc(RH.url("api/airise/file?id=" + d.file.id))}" target="_blank" rel="noopener">Open ${esc(d.file.name)}</a>${d.status === "pending" ? `<button class="btn btn--sm btn--ok" data-doc="${d.id}" data-dd="verify">Verified</button><button class="btn btn--sm btn--bad" data-doc="${d.id}" data-dd="reject">Can't verify</button>` : ""}</div></article>`,
             )
             .join("") || `<p class="mute">No documents here.</p>`;

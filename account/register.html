@@ -60,6 +60,8 @@
                 usually within 2 working days.
               </div>
               <div data-details style="display: grid; gap: 14px"></div>
+              <div class="social" data-social hidden></div>
+              <div class="note note--ok" data-social-as hidden></div>
               <label class="field"
                 ><span>Full name</span><input class="inp" name="full_name" autocomplete="name" required maxlength="120"
               /></label>
@@ -73,7 +75,7 @@
                   ><input class="inp" name="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="+234"
                 /></label>
               </div>
-              <div class="grid2">
+              <div class="grid2" data-pw-fields>
                 <label class="field"
                   ><span>Password</span
                   ><span class="pw"
@@ -103,8 +105,8 @@
               </div>
               <label class="check"
                 ><input type="checkbox" name="accept_terms" /><span
-                  >I agree to the <a href="../index.html#contact">terms of service</a> and
-                  <a href="../index.html#contact">privacy policy</a>.</span
+                  >I agree to the <a href="../terms.html" target="_blank">terms of service</a> and
+                  <a href="../privacy.html" target="_blank">privacy policy</a>.</span
                 ></label
               >
               <div data-msg hidden tabindex="-1"></div>

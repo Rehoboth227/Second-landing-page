@@ -19,6 +19,8 @@ require __DIR__ . '/lib/airise.php';
 require __DIR__ . '/lib/airise_hub.php';
 require __DIR__ . '/lib/admin_payments.php';
 require __DIR__ . '/lib/aimove_partner.php';
+require __DIR__ . '/lib/app_docs.php';
+require __DIR__ . '/lib/social.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -44,7 +46,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method === 'POST') {
     $type = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
     // AiRise lesson files arrive in raw 4 MB pieces; everything else is JSON.
-    $raw = in_array($route, ['airise/upload/chunk', 'aipay/file/chunk'], true) && str_starts_with($type, 'application/octet-stream');
+    $raw = in_array($route, ['airise/upload/chunk', 'aipay/file/chunk', 'me/docs/chunk'], true) && str_starts_with($type, 'application/octet-stream');
     if (!$raw && !str_starts_with($type, 'application/json')) {
         fail(415, 'json_only', 'Send JSON.');
     }
@@ -65,11 +67,22 @@ $routes = [
     'POST auth/resend' => 'r_resend',
     'POST auth/login' => 'r_login',
     'POST auth/logout' => 'r_logout',
+    'POST auth/social/start' => 'r_social_start',
+    'GET auth/social/callback' => 'r_social_callback',
+    'GET auth/social/pending' => 'r_social_pending',
+    'POST auth/social/complete' => 'r_social_complete',
+    'POST me/social/unlink' => 'r_social_unlink',
     'POST auth/forgot' => 'r_forgot',
     'POST auth/reset' => 'r_reset',
     'POST me/profile' => 'r_profile',
     'POST me/password' => 'r_password',
     'POST me/memberships' => 'r_apply',
+    'GET me/docs' => 'r_me_docs',
+    'GET me/docs/file' => 'r_me_docs_file',
+    'POST me/docs/start' => 'r_me_docs_start',
+    'POST me/docs/chunk' => 'r_me_docs_chunk',
+    'POST me/docs/delete' => 'r_me_docs_delete',
+    'GET admin/docs/file' => 'r_admin_docs_file',
     'POST invites/check' => 'r_invite_check',
     'POST invites/accept' => 'r_invite_accept',
     'GET admin/summary' => 'r_admin_summary',
@@ -186,7 +199,7 @@ $handler();
 function session_payload(): array
 {
     $u = current_user();
-    $out = ['csrf' => $_SESSION['csrf'], 'user' => null];
+    $out = ['csrf' => $_SESSION['csrf'], 'user' => null, 'sign_in_with' => social_enabled()];
     if ($u) {
         $uid = (int) $u['id'];
         $out['user'] = [
@@ -198,6 +211,8 @@ function session_payload(): array
             'memberships' => memberships_of($uid),
             'admin_products' => admin_products($uid),
             'super_admin' => is_super_admin($uid),
+            'password_set' => (bool) (int) $u['password_set'],
+            'social' => array_column(q('SELECT provider, email FROM social_logins WHERE user_id = ?', [$uid])->fetchAll(), 'email', 'provider'),
         ];
     }
     return $out;
@@ -422,7 +437,7 @@ function r_reset(): never
         fail(422, 'invalid', $problem, ['password' => $problem]);
     }
     // Reaching the reset link proves the person controls the email address.
-    q("UPDATE users SET password_hash = ?, session_version = session_version + 1, failed_logins = 0, locked_until = NULL,
+    q("UPDATE users SET password_hash = ?, password_set = 1, session_version = session_version + 1, failed_logins = 0, locked_until = NULL,
          email_verified_at = COALESCE(email_verified_at, ?), status = IF(status = 'pending_verification', 'active', status) WHERE id = ?",
         [password_hash($pw, PASSWORD_DEFAULT), now_utc(), (int) $u['id']]);
     use_token((int) $t['id']);
@@ -624,6 +639,7 @@ function r_admin_memberships(): never
                WHERE $where ORDER BY m.created_at DESC LIMIT 200", $params)->fetchAll();
     foreach ($rows as &$r) {
         $r['details'] = $r['details'] ? (json_decode($r['details'], true) ?: []) : [];
+        $r['docs'] = app_doc_summary($r);
         if ($r['product'] === 'aipay' && $r['role'] === 'merchant') {
             $r['aipay_store'] = aipay_admin_store_info((int) $r['user_id']);
         }
@@ -668,7 +684,9 @@ function r_admin_decide(): never
         }
     }
     q('UPDATE memberships SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', [$next[1], $note ?: null, $aid, now_utc(), (int) $m['id']]);
-    audit($aid, 'membership_' . $decision, (int) $m['user_id'], ['membership' => (int) $m['id'], 'product' => $m['product'], 'role' => $m['role'], 'note' => $note]);
+    $missing = $decision === 'approve' ? app_doc_summary($m)['missing'] : [];
+    audit($aid, 'membership_' . $decision, (int) $m['user_id'], ['membership' => (int) $m['id'], 'product' => $m['product'], 'role' => $m['role'], 'note' => $note]
+        + ($missing ? ['approved_without' => $missing] : []));
     $what = (PRODUCTS[$m['product']]['name'] ?? 'Rehohub') . ' ' . strtolower(ROLE_NAMES[$m['role']]);
     $msg = [
         'approve' => "Good news: your $what account has been approved. Sign in to get started: " . site_url('account/login.html'),

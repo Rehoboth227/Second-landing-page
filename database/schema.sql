@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name         VARCHAR(120) NOT NULL,
   phone             VARCHAR(30)  NULL,
   password_hash     VARCHAR(255) NOT NULL,
+  password_set      TINYINT(1)   NOT NULL DEFAULT 1,  -- 0: made with Google/Facebook, no password chosen yet
   email_verified_at DATETIME     NULL,
   -- pending_verification: signed up, email not confirmed yet (cannot log in)
   -- active / warning: can log in (warning is a flag admins can see)
@@ -749,6 +750,7 @@ CREATE TABLE IF NOT EXISTS airise_docs (
   user_id      INT UNSIGNED NOT NULL,
   folder       VARCHAR(20)  NOT NULL,
   title        VARCHAR(120) NOT NULL,
+  grade        VARCHAR(40)  NULL,               -- e.g. "First Class", "B+"
   file_id      INT UNSIGNED NOT NULL,           -- airise_files
   status       ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
   note         VARCHAR(300) NULL,
@@ -957,3 +959,38 @@ CREATE TABLE IF NOT EXISTS aipay_ref_visits (
   PRIMARY KEY (influencer_id, day),
   CONSTRAINT fk_apvis_user FOREIGN KEY (influencer_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------ application documents and social sign-in
+-- Documents people upload with an application. Kept in the private storage folder, never served
+-- directly; only the owner and administrators of that product can open them.
+CREATE TABLE IF NOT EXISTS application_docs (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  owner_id       INT UNSIGNED NOT NULL,
+  membership_id  INT UNSIGNED NULL,
+  kind           VARCHAR(20)  NOT NULL DEFAULT '',          -- id, licence, vehicle, business, cac, cv
+  name           VARCHAR(160) NOT NULL,
+  mime           VARCHAR(100) NOT NULL,
+  size           BIGINT UNSIGNED NOT NULL,
+  received       BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  stored_as      VARCHAR(64)  NOT NULL,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY appdocs_owner (owner_id),
+  KEY appdocs_membership (membership_id, kind),
+  CONSTRAINT fk_appdoc_user FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_appdoc_membership FOREIGN KEY (membership_id) REFERENCES memberships (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Google and Facebook accounts linked to a Rehohub account.
+CREATE TABLE IF NOT EXISTS social_logins (
+  provider    VARCHAR(20)  NOT NULL,            -- google, facebook
+  subject     VARCHAR(100) NOT NULL,            -- the provider's id for the person
+  user_id     INT UNSIGNED NOT NULL,
+  email       VARCHAR(190) NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at DATETIME    NULL,
+  PRIMARY KEY (provider, subject),
+  UNIQUE KEY social_user_provider (user_id, provider),
+  CONSTRAINT fk_social_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

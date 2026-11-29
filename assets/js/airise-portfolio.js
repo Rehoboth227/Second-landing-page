@@ -89,12 +89,13 @@
               list
                 .map(
                   (d) =>
-                    `<div class="file" style="flex-wrap:wrap">${ic("file")}<span><a href="${esc(fileUrl(d.file.id))}" target="_blank" rel="noopener">${esc(d.title)}</a><br><small>${esc(d.file.name)} · ${size(d.file.size)}</small>${d.status === "rejected" && d.note ? `<br><small style="color:var(--red)">${esc(d.note)}</small>` : ""}</span><em><span class="pill ${STATUS[d.status][1]}">${STATUS[d.status][0]}</span></em><button class="x-btn" type="button" data-del="${d.id}" aria-label="Remove ${esc(d.title)}">${ic("trash")}</button></div>`,
+                    `<div class="file" style="flex-wrap:wrap">${ic("file")}<span><a href="${esc(fileUrl(d.file.id))}" target="_blank" rel="noopener">${esc(d.title)}</a>${d.grade ? ` · <b>${esc(d.grade)}</b>` : ""}<br><small>${esc(d.file.name)} · ${size(d.file.size)}</small>${d.status === "rejected" && d.note ? `<br><small style="color:var(--red)">${esc(d.note)}</small>` : ""}</span><em><span class="pill ${STATUS[d.status][1]}">${STATUS[d.status][0]}</span></em><button class="x-btn" type="button" data-del="${d.id}" aria-label="Remove ${esc(d.title)}">${ic("trash")}</button></div>`,
                 )
                 .join("") || `<p class="note" style="margin:0">Nothing here yet.</p>`
             }
             <form class="grid" style="display:grid;gap:8px" data-add="${key}" novalidate>
               <input class="inp" name="title" maxlength="120" placeholder="Title, e.g. ${key === "results" ? "Final year transcript" : key === "certificates" ? "Google Data Analytics certificate" : key === "projects" ? "Sales dashboard project" : "Reference from my internship"}" aria-label="Document title" />
+              <input class="inp" name="grade" maxlength="40" placeholder="${key === "results" ? "Grade, e.g. First Class, B+ or 4.52 / 5" : "Grade or score (optional)"}" aria-label="Grade${key === "results" ? "" : " (optional)"}" />
               <label class="btn btn--sm btn--ghost" style="justify-self:start">${ic("upload")} Choose file and add<input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" class="sr-only" /></label>
               <small data-progress style="color:var(--soft)"></small>
             </form></section>`;
@@ -130,7 +131,12 @@
           out.textContent = `Uploading ${Math.round((off / file.size) * 100)}%`;
           if (r.done) saved = r.file;
         }
-        const r = await api("airise/portfolio/doc", { folder: form.dataset.add, title, file: { id: saved.id } });
+        const r = await api("airise/portfolio/doc", {
+          folder: form.dataset.add,
+          title,
+          grade: form.grade.value.trim(),
+          file: { id: saved.id },
+        });
         toast(r.message);
         await load();
       } catch (e) {
@@ -229,7 +235,7 @@
               list
                 .map(
                   (d) =>
-                    `<div class="file">${ic("file")}<span><a href="${esc(fileUrl(d.file.id))}" target="_blank" rel="noopener">${esc(d.title)}</a><br><small>${esc(d.file.name)} · ${size(d.file.size)}</small></span><em><span class="pill ${STATUS[d.status][1]}">${STATUS[d.status][0]}</span></em></div>`,
+                    `<div class="file">${ic("file")}<span><a href="${esc(fileUrl(d.file.id))}" target="_blank" rel="noopener">${esc(d.title)}</a>${d.grade ? ` · <b>${esc(d.grade)}</b>` : ""}<br><small>${esc(d.file.name)} · ${size(d.file.size)}</small></span><em><span class="pill ${STATUS[d.status][1]}">${STATUS[d.status][0]}</span></em></div>`,
                 )
                 .join("") || `<p class="note" style="margin:0">Empty</p>`
             }`;

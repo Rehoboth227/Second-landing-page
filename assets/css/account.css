@@ -562,6 +562,162 @@ fieldset {
   color: var(--mute);
 }
 
+/* terms and privacy pages */
+.legal {
+  max-width: 1100px;
+}
+.legal__head h1 {
+  margin: 0 0 6px;
+}
+.legal__grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.legal__toc {
+  position: sticky;
+  top: 88px;
+  font-size: 14px;
+}
+.legal__toc ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.legal__body {
+  line-height: 1.65;
+  color: var(--ink-2);
+  min-width: 0;
+}
+.legal__body h2 {
+  color: var(--ink);
+  font-size: 20px;
+  margin: 28px 0 8px;
+  scroll-margin-top: 84px;
+}
+.legal__body ul {
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+.legal__body a {
+  overflow-wrap: anywhere;
+}
+.legal__other {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.legal__foot {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 20px 40px;
+  color: var(--mute);
+  font-size: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  justify-content: space-between;
+}
+@media (max-width: 820px) {
+  .legal__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .legal__toc {
+    position: static;
+  }
+}
+
+/* Google and Facebook sign-in */
+.social {
+  display: grid;
+  gap: 10px;
+}
+.btn--social {
+  background: #fff;
+  color: var(--ink, #0f172a);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.btn--social:hover {
+  background: #f8fafc;
+}
+.btn--social svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* application documents */
+.docs-app {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.docs-app:first-child {
+  border-top: 0;
+}
+.docs-app h3 {
+  margin: 0;
+  font-size: 16px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.doc {
+  display: grid !important;
+  gap: 6px;
+  justify-content: stretch !important;
+}
+.doc__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.doc__file {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.doc__file a {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.doc__add {
+  justify-self: start;
+  cursor: pointer;
+}
+.doc-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
 /* tabs */
 .tabs {
   display: flex;

@@ -237,7 +237,12 @@
     const wanted = roles[0];
     let body;
     if (pending.some((m) => m.status === "pending")) {
-      body = `<h2 style="margin:0;font-size:22px">Waiting for approval</h2><p style="margin:0;color:#64748b">Your ${name} application is being reviewed. We'll email ${esc(user.email)} as soon as it's approved.</p>`;
+      const docs = pending.some(
+        (m) => m.status === "pending" && ["rider", "merchant", "employee", "employer", "trainer"].includes(m.role),
+      );
+      body = `<h2 style="margin:0;font-size:22px">Waiting for approval</h2><p style="margin:0;color:#64748b">Your ${name} application is being reviewed. We'll email ${esc(user.email)} as soon as it's approved.${
+        docs ? " Upload your documents in My account so we can check them." : ""
+      }</p>${docs ? btn(url("account/index.html#docs"), "Upload my documents", true) : ""}`;
     } else if (pending.some((m) => m.status === "rejected" || m.status === "suspended")) {
       const m = pending.find((x) => x.status === "rejected" || x.status === "suspended");
       body = `<h2 style="margin:0;font-size:22px">${m.status === "rejected" ? "Application not approved" : "Access suspended"}</h2><p style="margin:0;color:#64748b">${

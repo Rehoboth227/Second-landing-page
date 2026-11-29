@@ -1011,7 +1011,7 @@
       <form class="grid" id="paidF" style="gap:12px" novalidate>
         <p style="margin:6px 0 0;font-weight:600;font-size:13px">After you've paid, tell the store:</p>
         <div class="grid2">${field("sender", "Name on your account", SESSION.user.full_name, 'required autocomplete="name"')}${select("bank", "Your bank", BANKS, "", "Select bank")}</div>
-        <p class="hint center" style="margin:0">By continuing, you agree to our <a class="link" href="../index.html#contact">Terms &amp; Condition</a> and Privacy Policy</p>
+        <p class="hint center" style="margin:0">By continuing, you agree to our <a class="link" href="../terms.html" target="_blank">Terms of Service</a> and <a class="link" href="../privacy.html" target="_blank">Privacy Policy</a></p>
         <button class="btn btn--block" type="submit">I've sent ${ngn(o.total)}</button>
       </form>
       <p class="secure">${ic("check")}Secured by <b>AiPay</b></p>`);
@@ -1360,7 +1360,7 @@
         <div><dt>Account number</dt><dd>${esc(fee.account_number)}<button class="copy" type="button" id="cpF" aria-label="Copy account number">${ic("copy")}</button></dd></div>
         <div><dt>Amount</dt><dd>${ngn(fee.amount)}</dd></div>
       </dl>
-      <p class="hint center" style="margin:0">By continuing, you agree to our Terms &amp; Condition and Privacy Policy</p>
+      <p class="hint center" style="margin:0">By continuing, you agree to our <a class="link" href="../terms.html" target="_blank">Terms of Service</a> and <a class="link" href="../privacy.html" target="_blank">Privacy Policy</a></p>
       <button class="btn btn--block" type="button" id="feeSent">I've sent the money</button>
       <p class="secure">${ic("check")}Secured by <b>AiPay</b></p>`);
     $("[data-back]", box).addEventListener("click", () => feeModal());

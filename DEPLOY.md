@@ -288,8 +288,8 @@ folder **outside** `public_html`, where a browser can never reach them. To do th
 
 1. **Find your cPanel username.** It is shown on the right of the cPanel home page ("Current user"), and in
    File Manager the top folder is `/home/` followed by it, e.g. `/home/rehohub1`.
-2. **Make two folders.** In File Manager, go to that top folder (the one that _contains_ `public_html`, not
-   inside it) and click **+ Folder** twice: `airise-files` and `aipay-files`.
+2. **Make the folders.** In File Manager, go to that top folder (the one that _contains_ `public_html`, not
+   inside it) and click **+ Folder** three times: `airise-files`, `aipay-files` and `account-files`.
 3. **Open the settings file.** This is the private file you made in Step 6, `rehohub-config.php`, in that
    same top folder (next to `public_html`). If you put it in `public_html/api/config.php` instead, open that.
    Right-click it → **Edit**.
@@ -425,6 +425,99 @@ Run this **after** migrations 001 to 007.
 trainer studio, so they are information only. Trainers apply with **Apply to teach on AiRise** (it opens
 sign-up with the trainer role). The AiRise app itself is unchanged at `products/airise.html`.
 
+## Updating a site that is already live: application documents, Google and Facebook sign-in, terms and privacy (November 2026)
+
+Run this **after** migrations 001 to 008.
+
+1. cPanel → **phpMyAdmin** → your Rehohub database → **SQL** tab. Paste everything from
+   `database/migrations-009-documents-and-social.sql` and press **Go**. Run it **once** (if it says "Duplicate
+   column name", it has already been run).
+2. Upload the new files as usual, including `api/lib/app_docs.php`, `api/lib/social.php`, `terms.html` and
+   `privacy.html` (both in the top folder, next to `index.html`).
+3. **Where documents are kept.** In File Manager, make a folder named `account-files` next to `public_html`
+   (the same place as `airise-files`). Open your private settings file and add, before the last `];`:
+
+   ```php
+   'accounts' => ['storage_dir' => '/home/YOUR_CPANEL_USERNAME/account-files'],
+   ```
+
+   If you skip this, documents are saved in `public_html/api/storage/accounts`, which is blocked from
+   direct download, but outside `public_html` is safer.
+
+4. Optional: switch on Google and Facebook sign-in (next section).
+
+**Application documents.** After someone applies for a role that needs checking, **My account** shows a
+**Documents for your applications** box (sign-up, the email confirmation page and each app's "waiting for
+approval" screen all point there):
+
+| Role            | Documents                                                                   |
+| --------------- | --------------------------------------------------------------------------- |
+| AiMove rider    | Valid ID, driver's licence, vehicle papers (bicycle riders: valid ID only)  |
+| AiPay merchant  | Valid ID, and a CAC certificate or a SMEDAN certificate (for small sellers) |
+| GreenFed staff  | Valid ID                                                                    |
+| AiRise employer | CAC certificate                                                             |
+| AiRise trainer  | CV (optional)                                                               |
+
+- PDF or photo (JPG, PNG, WebP), up to 10 MB each and 60 MB per person. Files are checked to be real PDFs
+  or pictures.
+- In **Admin console → Applications** each application shows its documents and what is missing. Click a file
+  to open it. **Every time an administrator opens a document it is written to the Activity log.** Only
+  administrators of that product (and super administrators) can open them.
+- Approving with documents missing shows a warning first; the approval and what was missing are logged.
+- When someone has uploaded everything, the team address (`admin_notify_email`) gets an email.
+- Once approved, documents are locked (the person contacts you to change them).
+
+**AiRise grades.** Learners can now add a grade to each portfolio document (e.g. "First Class", "B+",
+"4.52 / 5"), shown to employers and to administrators checking documents.
+
+**Terms and privacy.** `terms.html` and `privacy.html` are written for Rehohub Ltd (Ofatedo, Osun State),
+with Joshua D. Obebe as data protection officer and rehohub@outlook.com for requests. The sign-up forms,
+AiPay, AiMove (Profile → About us) and every page footer link to them. **Please have a lawyer read both
+before relying on them**, and add your RC number to both pages when you have it.
+
+## Sign in with Google and Facebook (optional)
+
+The buttons appear on the sign-in and sign-up pages only after you add the keys to your private settings
+file. Each needs a free developer account. Use your real site address (with `https://www.`) everywhere.
+
+**Google**
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com), create a project named "Rehohub".
+2. **APIs & Services → OAuth consent screen**: choose **External**, app name "Rehohub", your support email,
+   app logo, home page `https://www.rehohub.com`, privacy policy `https://www.rehohub.com/privacy.html`,
+   terms `https://www.rehohub.com/terms.html`, authorised domain `rehohub.com`. Scopes: `openid`, `email`,
+   `profile` (no others). Then **Publish app**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → **Web application**. Under
+   **Authorised redirect URIs** add exactly: `https://www.rehohub.com/api/auth/social/callback`
+4. Copy the **Client ID** and **Client secret** into your settings file:
+   `'social' => ['google' => ['client_id' => '...', 'client_secret' => '...'], ...]`
+
+**Facebook**
+
+1. Go to [developers.facebook.com](https://developers.facebook.com) → **My Apps → Create app** → choose
+   "Authenticate and request data from users with Facebook Login".
+2. **App settings → Basic**: add the privacy policy URL, terms URL, user data deletion URL
+   (`https://www.rehohub.com/privacy.html#rights`), app icon and category.
+3. **Facebook Login → Settings → Valid OAuth Redirect URIs**: `https://www.rehohub.com/api/auth/social/callback`
+4. Permissions needed: `email` and `public_profile` only. Switch the app to **Live**.
+5. Copy the **App ID** and **App secret** into the settings file:
+   `'facebook' => ['app_id' => '...', 'app_secret' => '...']`
+
+If you only want one of them, leave the other's values empty.
+
+**How it behaves**
+
+- Someone new who continues with Google or Facebook picks what to join on the sign-up page; their email
+  counts as confirmed and they don't need a password. Roles that need approval still wait for an
+  administrator and still ask for documents.
+- Someone who already has an account: **Google** links automatically when Google confirms it is the same
+  email. **Facebook** doesn't confirm emails, so for safety the person signs in with their password once and
+  clicks **Connect** under **My account → Ways to sign in**.
+- People who signed up with Google or Facebook can set a password at any time ("Email me a link to set a
+  password" in My account), and can disconnect a provider once they have another way to sign in.
+- Suspended, banned or deactivated accounts can't get in this way either. Sign-ins are in the Activity log
+  with the provider's name.
+
 ## Invitations and approvals
 
 **Approvals** (Admin console → Applications) are for people who **sign up themselves** for a role that needs
@@ -499,6 +592,11 @@ offline.
   administrator exists) and an invitation from an existing super administrator, both of which
   are written to the activity log. You can check this yourself: all routes are listed at the top
   of `api/index.php`.
+- Google and Facebook sign-in use the standard OAuth "authorization code" flow done on the server: the
+  secret keys never reach the browser, each sign-in carries a one-time check tied to the visitor's session,
+  and accounts are matched by email only when Google confirms the address.
+- Application documents are stored outside the web folder (or in a blocked folder), are opened only by
+  their owner and that product's administrators, and every administrator view is logged.
 - Passwords are stored only as secure hashes (PHP `password_hash`). Email, reset and invitation
   links are single-use, expire, and only their fingerprint (SHA-256) is stored.
 - Five wrong passwords lock an account for 15 minutes; sign-up, sign-in and reset are rate-limited.
@@ -510,7 +608,6 @@ offline.
 
 ## What is still front-end only (next phases)
 
-- **Payments** (Paystack or Flutterwave), **document uploads for approvals** (ID, licence, CAC
-  certificate; AiRise course files already upload), **two-factor sign-in for administrators**, and the **terms and privacy policy pages**
-  (the sign-up form links to the contact section for now).
+- **Payments** by card (Paystack or Flutterwave): payments are by bank transfer, confirmed by sellers or
+  the admin team, until a Paystack account is ready.
 - **Backups**: turn on cPanel → **Backup** (or JetBackup) so the database is backed up daily.

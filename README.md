@@ -134,6 +134,13 @@ general AiPay store and is remembered in the visitor's browser for 30 days; orde
 the influencer 1 point per ₦100 of goods once the seller confirms payment (`aipay_referrals`,
 `aipay_ref_visits`; settings at the top of `api/lib/aipay.php`). Their page is `aipay.html#/influencer`.
 
+## Application documents and social sign-in
+
+Roles that need approval collect documents (`api/lib/app_docs.php`: ID, licence, vehicle papers, CAC or
+SMEDAN certificate, CV) in My account; administrators see them in Applications, and each view is logged.
+Google and Facebook sign-in (`api/lib/social.php`) use the OAuth code flow on the server and appear only
+when keys are in the settings file. `terms.html` and `privacy.html` are the legal pages.
+
 ## AiPay digital products
 
 Sellers can sell e-books and audiobooks: the file is uploaded to private server storage

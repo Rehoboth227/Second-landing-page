@@ -1,3 +1,3 @@
-# Private uploads (AiRise course files). Never served directly: only through /api/airise/file.
+# Private uploads (AiRise, AiPay, application documents). Never served directly: only through the API.
 Require all denied
 Options -Indexes

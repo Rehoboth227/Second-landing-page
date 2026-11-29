@@ -467,7 +467,7 @@ function air_docs(int $uid, bool $forEmployer = false): array
 {
     $rows = q('SELECT d.*, f.name fname, f.mime, f.size FROM airise_docs d JOIN airise_files f ON f.id = d.file_id WHERE d.user_id = ?'
         . ($forEmployer ? " AND d.status <> 'rejected'" : '') . ' ORDER BY d.id DESC', [$uid])->fetchAll();
-    return array_map(fn ($d) => ['id' => (int) $d['id'], 'folder' => $d['folder'], 'title' => $d['title'], 'status' => $d['status'],
+    return array_map(fn ($d) => ['id' => (int) $d['id'], 'folder' => $d['folder'], 'title' => $d['title'], 'grade' => (string) ($d['grade'] ?? ''), 'status' => $d['status'],
         'note' => $forEmployer ? '' : (string) $d['note'], 'at' => $d['created_at'],
         'file' => ['id' => (int) $d['file_id'], 'name' => $d['fname'], 'mime' => $d['mime'], 'size' => (int) $d['size']]], $rows);
 }
@@ -629,7 +629,8 @@ function r_air_portfolio_doc(): never
     $f = $fid ? row('SELECT * FROM airise_files WHERE id = ? AND owner_id = ? AND received = size', [$fid, $uid]) : null;
     if (!$f || !in_array(strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)), AIR_USES['portfolio'], true)) fail(422, 'invalid', 'Upload the file first.');
     if ((int) row('SELECT COUNT(*) n FROM airise_docs WHERE user_id = ?', [$uid])['n'] >= 60) fail(422, 'invalid', 'A portfolio can hold up to 60 documents.');
-    q('INSERT INTO airise_docs (user_id, folder, title, file_id) VALUES (?, ?, ?, ?)', [$uid, $folder, $title, $fid]);
+    $grade = str_in('grade', 40);
+    q('INSERT INTO airise_docs (user_id, folder, title, grade, file_id) VALUES (?, ?, ?, ?, ?)', [$uid, $folder, $title, $grade !== '' ? $grade : null, $fid]);
     ok(['message' => 'Added. AiRise will check it; verified documents count fully in your score.']);
 }
 
@@ -698,7 +699,7 @@ function r_air_admin_docs(): never
     $rows = q('SELECT d.*, u.full_name, u.email, f.name fname, f.mime, f.size FROM airise_docs d JOIN users u ON u.id = d.user_id JOIN airise_files f ON f.id = d.file_id
                WHERE d.status = ? ORDER BY d.id LIMIT 300', [in_array($st, ['pending', 'verified', 'rejected'], true) ? $st : 'pending'])->fetchAll();
     ok(['items' => array_map(fn ($d) => ['id' => (int) $d['id'], 'learner' => $d['full_name'], 'email' => $d['email'], 'folder' => AIR_FOLDERS[$d['folder']] ?? $d['folder'],
-        'title' => $d['title'], 'status' => $d['status'], 'note' => (string) $d['note'], 'at' => $d['created_at'],
+        'title' => $d['title'], 'grade' => (string) ($d['grade'] ?? ''), 'status' => $d['status'], 'note' => (string) $d['note'], 'at' => $d['created_at'],
         'file' => ['id' => (int) $d['file_id'], 'name' => $d['fname'], 'mime' => $d['mime'], 'size' => (int) $d['size']],
         'profile' => air_profile((int) $d['user_id'])], $rows)]);
 }

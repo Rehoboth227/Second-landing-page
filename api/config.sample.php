@@ -73,6 +73,21 @@ return [
         'merchant_quota_mb' => 2000,
     ],
 
+    // Documents people upload with applications (IDs, driver's licences, vehicle papers, CAC / SMEDAN
+    // certificates, CVs). Best OUTSIDE public_html, e.g. '/home/YOUR_CPANEL_USERNAME/account-files'.
+    // Leave '' to use public_html/api/storage/accounts (blocked from direct download).
+    'accounts' => [
+        'storage_dir' => '',
+    ],
+
+    // "Continue with Google" and "Continue with Facebook" (optional). Leave the values '' to hide a
+    // button. See DEPLOY.md, "Sign in with Google and Facebook", for how to get these.
+    // Keep the secrets here only: never put them in a web page or in GitHub.
+    'social' => [
+        'google'   => ['client_id' => '', 'client_secret' => ''],
+        'facebook' => ['app_id' => '', 'app_secret' => ''],
+    ],
+
     // Where to send "new application waiting for approval" alerts. Leave '' to skip.
     'admin_notify_email' => 'info@rehohub.com',
 
