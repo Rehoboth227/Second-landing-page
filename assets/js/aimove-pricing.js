@@ -79,7 +79,10 @@
     const km = Math.max(0.5, Number(opts.km) || 0);
     const kg = Math.max(0.1, Number(opts.kg) || 1);
     const service = CONFIG.services[opts.service] ? opts.service : "SAME_DAY";
-    const hour = Number.isFinite(opts.hour) ? opts.hour : new Date().getHours();
+    // Peak hours are Lagos time, whatever the device's own time zone (the server prices in Lagos time too).
+    const hour = Number.isFinite(opts.hour)
+      ? opts.hour
+      : Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Africa/Lagos" }).format(new Date()));
     const worth = Math.max(0, Number(opts.worth) || 0);
     const need = pickVehicle(kg);
     const rank = { bike: 0, car: 1, van: 2 };

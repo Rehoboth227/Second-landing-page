@@ -2894,3 +2894,23 @@ a.alert {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* AiMove delivery inside AiPay */
+.am-pop__brand {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #0b5bd3;
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.am-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1.5px solid #cfe0fb;
+  border-radius: 14px;
+  background: #f5f9ff;
+}

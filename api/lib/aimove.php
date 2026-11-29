@@ -283,7 +283,8 @@ function am_out(array $d, int $viewer, bool $ops): array
     $events = q('SELECT status, created_at FROM aimove_events WHERE delivery_id = ? ORDER BY id', [(int) $d['id']])->fetchAll();
     $ms = fn ($t) => strtotime($t . ' UTC') * 1000;
     $out = [
-        'id' => (string) $d['id'], 'tracking' => $d['tracking'], 'items' => $d['items'], 'kg' => (float) $d['kg'], 'worth' => (int) $d['worth'],
+        'id' => (string) $d['id'], 'tracking' => $d['tracking'], 'items' => $d['items'],
+        'partner' => (row('SELECT source FROM aimove_partner_jobs WHERE delivery_id = ?', [(int) $d['id']]) ?: ['source' => null])['source'], 'kg' => (float) $d['kg'], 'worth' => (int) $d['worth'],
         'km' => (float) $d['km'], 'kmSource' => $fare['kmSource'] ?? 'estimate', 'type' => $d['service'], 'slot' => (string) $d['sched_slot'],
         'when' => $d['sched_date'], 'origin' => $origin, 'dest' => $dest, 'status' => $d['status'],
         'fare' => ['total' => (int) $d['total'], 'riderShare' => (int) $d['rider_share'], 'serviceName' => $fare['serviceName'] ?? '', 'vehicleName' => $fare['vehicleName'] ?? '', 'lines' => true],
@@ -553,6 +554,7 @@ function r_am_delivery(): never
     switch ($action) {
         case 'cancel':
             if (!$isCustomer && !$ops) $bad('You cannot cancel this delivery.');
+            if (!$ops && row('SELECT 1 FROM aimove_partner_jobs WHERE delivery_id = ?', [$id])) $bad('This delivery belongs to an AiPay or GreenFed order. Contact the store or GreenFed to cancel the order.');
             if (!in_array($st, ['SCHEDULED', 'REQUESTED', 'ASSIGNED'], true)) $bad('This package has been picked up and can no longer be cancelled.');
             $set('CANCELLED');
             q("UPDATE aimove_deliveries SET escrow = 'REFUNDED' WHERE id = ?", [$id]);
@@ -635,6 +637,9 @@ function r_am_delivery(): never
     }
     $pdo->commit();
     $d = row('SELECT * FROM aimove_deliveries WHERE id = ?', [$id]);
+    if (in_array($d['status'], ['PICKED_UP', 'DELIVERED', 'CANCELLED'], true) && $d['status'] !== $st) {
+        amp_after_delivery($id, $d['status']); // an AiPay or GreenFed order follows its AiMove delivery
+    }
     ok(['message' => $msg, 'package' => am_out($d, $uid, $ops)]);
 }
 
@@ -729,6 +734,10 @@ function r_am_review(): never
         fail(422, 'invalid', 'Choose confirm or reject.');
     }
     q('UPDATE aimove_ledger SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', [$decision === 'confirm' ? 'done' : 'rejected', $aid, now_utc(), $tid]);
+    if ($t['kind'] === 'topup') {
+        // A transfer for an AiPay/GreenFed delivery fare: pay the fare (confirm) or let the buyer try again (reject).
+        $decision === 'confirm' ? amp_after_topup($t) : q("UPDATE aimove_partner_jobs SET status = 'awaiting_payment', topup_id = NULL WHERE topup_id = ? AND status = 'payment_sent'", [$tid]);
+    }
     $pdo->commit();
     $amt = 'NGN ' . number_format(abs((int) $t['amount']));
     $who = (int) $t['user_id'];

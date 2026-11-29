@@ -35,6 +35,8 @@ function gf_settings(): array
     return [
         'plan_price' => (int) ($out['plan_price'] ?? 25000), 'nutritionist_rate' => (int) ($out['nutritionist_rate'] ?? 0),
         'bank' => ['bank_name' => $out['bank_name'] ?? '', 'account_name' => $out['account_name'] ?? '', 'account_number' => $out['account_number'] ?? ''],
+        // Where AiMove riders collect groceries.
+        'hub' => ['address' => $out['hub_address'] ?? '', 'state' => $out['hub_state'] ?? 'Lagos', 'phone' => $out['hub_phone'] ?? ''],
     ];
 }
 
@@ -144,6 +146,9 @@ function gf_order_out(array $o, bool $mine, int $viewer = 0): array
     ];
     if (!$mine) {
         $out['owner'] = row('SELECT full_name FROM users WHERE id = ?', [(int) $o['user_id']])['full_name'] ?? 'Customer';
+    }
+    if ($o['kind'] === 'grocery') {
+        $out['aimove'] = amp_out(amp_job('greenfed', (int) $o['id']), $mine);
     }
     return $out;
 }
@@ -466,7 +471,10 @@ function r_gf_order(): never
         }
         $addr = str_in('address', 200);
         $slot = str_in('slot', 40);
+        $phone = str_in('phone', 30);
+        $state = str_in('state', 30) ?: 'Lagos';
         if (mb_strlen($addr) < 5) fail(422, 'invalid', 'Enter a delivery address.', ['address' => 'Enter a delivery address.']);
+        if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) fail(422, 'invalid', 'Enter a phone number the AiMove rider can call.', ['phone' => 'Enter a phone number.']);
         if (!in_array($slot, GF_SLOTS, true)) fail(422, 'invalid', 'Choose a delivery slot.');
         q("INSERT INTO gf_orders (user_id, kind, items, total, address, slot, weekly) VALUES (?, 'grocery', ?, ?, ?, ?, ?)",
             [$uid, json_encode($items), $total, $addr, $slot, !empty($in['weekly']) ? 1 : 0]);
@@ -475,6 +483,12 @@ function r_gf_order(): never
     }
     $id = (int) db()->lastInsertId();
     gf_event($id, 'AWAITING_PAYMENT');
+    if ($kind === 'grocery') {
+        // Delivered by AiMove: the AiMove fare is paid to AiMove, separately from the groceries.
+        $to = ['addr' => $addr, 'state' => $state, 'phone' => $phone, 'name' => $u['full_name'], 'note' => $slot];
+        $from = amp_origin('greenfed');
+        amp_create('greenfed', $id, $uid, $from, $to, 'GreenFed groceries (' . count($items) . ' items)', amp_quote($from, $to));
+    }
     ok(['id' => (string) $id, 'order' => gf_order_out(row('SELECT * FROM gf_orders WHERE id = ?', [$id]), true)]);
 }
 
@@ -510,6 +524,7 @@ function r_gf_order_act(): never
         if (!in_array($o['status'], ['AWAITING_PAYMENT', 'PAYMENT_SENT'], true)) fail(409, 'state', 'This order is already being prepared. Contact GreenFed to cancel.');
         q("UPDATE gf_orders SET status = 'CANCELLED' WHERE id = ?", [$id]);
         gf_event($id, 'CANCELLED');
+        amp_cancel('greenfed', $id);
         $msg = 'Order cancelled.';
     } elseif ($action === 'fav') {
         q('UPDATE gf_orders SET fav = 1 - fav WHERE id = ?', [$id]);
@@ -638,11 +653,13 @@ function r_gf_work(): never
             $note = "Your $label is packaged.";
             break;
         case 'delivery:out':
+            if (amp_job('greenfed', $id)) $bad('An AiMove rider collects this order. It moves on when the rider picks it up.');
             if (!$mineAs('delivery') || $o['status'] !== 'PACKAGED') $bad('This order is not yours to send.');
             $set('EN_ROUTE');
             $note = "Your $label is on the move for delivery.";
             break;
         case 'delivery:delivered':
+            if (amp_job('greenfed', $id)) $bad('The AiMove rider completes this delivery with the customer\'s PIN.');
             if (!$mineAs('delivery') || $o['status'] !== 'EN_ROUTE') $bad('This order is not on the way yet.');
             $set('DELIVERED');
             gf_task($uid, 'delivery', $id, 'Order delivered');
@@ -659,6 +676,9 @@ function r_gf_work(): never
     }
     $pdo->commit();
     if ($note) gf_note($cust, $o['kind'] === 'plan' ? 'Meal Plan' : 'Grocery', $note, "Hi, $note", '#/orders/' . $id);
+    if ("$type:$action" === 'delivery:pick' && ($j = amp_job('greenfed', $id))) {
+        amp_try_dispatch((int) $j['id']); // packed: send it to AiMove riders (once the fare is paid)
+    }
     ok(['message' => 'Updated.']);
 }
 
@@ -726,7 +746,7 @@ function r_gf_admin(): never
                     $vals[$k] = (string) $n;
                 }
             }
-            foreach (['bank_name' => 80, 'account_name' => 120] as $k => $max) {
+            foreach (['bank_name' => 80, 'account_name' => 120, 'hub_address' => 200, 'hub_state' => 30, 'hub_phone' => 30] as $k => $max) {
                 if (isset($in[$k])) $vals[$k] = str_in($k, $max);
             }
             if (isset($in['account_number'])) {

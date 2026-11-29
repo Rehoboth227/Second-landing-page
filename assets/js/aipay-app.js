@@ -695,13 +695,24 @@
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-copy-shop]") && ME && ME.store) copy(shopUrl(SESSION.user.id, ME.store.business_name));
   });
+  // "Pay AiMove fare" buttons (order details and the confirming pop-up) open the AiMove payment pop-up.
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-ampay]");
+    if (!b) return;
+    try {
+      const o = (await GET("aipay/order?code=" + encodeURIComponent(b.dataset.ampay))).order;
+      if (o.aimove) aimovePayModal(o);
+    } catch (er) {
+      toast(er.message);
+    }
+  });
 
   function deliveryModal() {
     const f = ME.delivery_fees;
     const box = modal(`${xBtn}${back()}<h2 class="mh">Delivery option</h2>
       <p class="hint" style="margin:-8px 0 4px">Choose how you want to get your order</p>
       <button type="button" class="opt" data-dl="pickup"><span><b>Pick-up</b><small>Collect your order from ${esc(cart.get().store)}. Free.</small></span>${ic("chev")}</button>
-      <button type="button" class="opt" data-dl="delivery"><span><b>AiPay Delivery</b><small>Delivered to your address: ${ngn(f.city)} in the same city, ${ngn(f.state)} in the same state, ${ngn(f.country)} to another state.</small></span>${ic("chev")}</button>`);
+      <button type="button" class="opt" data-dl="delivery"><span><b>Delivery by AiMove</b><small>An AiMove rider brings it to your door. You'll see the AiMove fare for your address next; it's paid to AiMove, separately from your order.</small></span>${ic("chev")}</button>`);
     $("[data-back]", box).addEventListener("click", cartModal);
     $$("[data-dl]", box).forEach((b) =>
       b.addEventListener("click", () => ((CO.delivery = b.dataset.dl), addressModal())),
@@ -732,7 +743,7 @@
       </form>`);
     $("[data-back]", box).addEventListener("click", deliveryModal);
     const us = $("#useSaved", box);
-    if (us) us.addEventListener("click", () => ((CO.address = { ...ME.address }), summaryModal()));
+    if (us) us.addEventListener("click", () => ((CO.address = { ...ME.address }), aimoveQuoteModal()));
     $("#addrF", box).addEventListener("submit", async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -758,7 +769,95 @@
         });
         if (!ok) return;
       }
-      summaryModal();
+      aimoveQuoteModal();
+    });
+  }
+
+  // ------------------------------------------------------------ AiMove delivery (one account, every Rehohub service)
+  // The pop-up the buyer sees when they choose AiMove: the real fare for their address, paid to AiMove.
+  async function aimoveQuoteModal() {
+    const box = modal(`${xBtn}${dots}<h2 class="mh center">Getting your AiMove fare…</h2>`, "modal--small");
+    let r;
+    try {
+      r = await POST("aimove/partner/quote", { source: "aipay", store: cart.get().merchant_id, address: CO.address });
+    } catch (e) {
+      closeModal();
+      return toast(e.message);
+    }
+    if (!box.isConnected) return;
+    CO.amQuote = r.fare;
+    const f = r.fare;
+    const b =
+      modal(`${xBtn}${back()}<div class="am-pop"><span class="am-pop__brand">AiMove</span><h2 class="mh" style="margin:6px 0 0">Delivery by AiMove</h2>
+      <p class="hint" style="margin:4px 0 0">An AiMove rider collects your order from the store and brings it to you.</p></div>
+      <dl class="dl">
+        <div><dt>From</dt><dd>${esc(r.from)}</dd></div>
+        <div><dt>To</dt><dd>${esc(r.to)}</dd></div>
+        <div><dt>Distance</dt><dd>${f.km} km${f.kmSource === "road" ? " by road" : " (estimate)"} · about ${f.minutes} min</dd></div>
+        <div><dt>Vehicle</dt><dd>${esc(f.vehicleName)}</dd></div>
+        <div><dt>AiMove fare</dt><dd><b>${ngn(f.total)}</b></dd></div>
+      </dl>
+      <p class="hint" style="margin:0">You pay this fare to <b>AiMove</b> (not to the store): from your AiMove wallet${r.wallet ? ` (balance ${ngn(r.wallet)})` : ""}, or by transfer to ${esc(r.collect.account_name)}, ${esc(r.collect.bank_name)} ${esc(r.collect.account_number)}. It's held safely until the rider hands over your order with your delivery PIN.</p>
+      <button class="btn btn--block" type="button" id="amOk">Use AiMove delivery</button>`);
+    $("[data-back]", b).addEventListener("click", addressModal);
+    $("#amOk", b).addEventListener("click", summaryModal);
+  }
+  // The AiMove part of an order: fare, payment, rider, tracking and (for the buyer) the delivery PIN.
+  const AM_ST = {
+    REQUESTED: "Finding a rider",
+    ASSIGNED: "Rider on the way to the store",
+    PICKED_UP: "Picked up",
+    IN_TRANSIT: "On the way to you",
+    DELIVERED: "Delivered",
+    CANCELLED: "Cancelled",
+  };
+  function aimoveBox(o, buyer) {
+    const a = o.aimove;
+    if (!a) return "";
+    const d = a.delivery;
+    const head = `<div class="am-pop" style="margin:0"><span class="am-pop__brand">AiMove</span> <b>Delivery · ${ngn(a.total)}</b></div>`;
+    let body = "";
+    if (a.status === "cancelled")
+      body = `<p class="hint" style="margin:0">The AiMove delivery was cancelled${buyer ? "; any fare you paid is back in your AiMove wallet" : ""}.</p>`;
+    else if (a.status === "awaiting_payment")
+      body = buyer
+        ? `<p class="hint" style="margin:0">Pay the AiMove fare so a rider can collect your order once the store packs it.</p><button class="btn btn--block" type="button" data-ampay="${esc(o.code)}">Pay AiMove fare ${ngn(a.total)}</button>`
+        : `<p class="hint" style="margin:0">Waiting for the buyer to pay the AiMove fare.</p>`;
+    else if (a.status === "payment_sent")
+      body = `<p class="hint" style="margin:0">${buyer ? "We're confirming your transfer for the AiMove fare." : "The buyer has paid the AiMove fare; it's being confirmed."}</p>`;
+    else if (a.status === "paid")
+      body = `<p class="hint" style="margin:0">Fare paid. ${buyer ? "A rider is sent as soon as the store packs your order." : "Mark the order ready when it's packed and an AiMove rider is sent to collect it."}</p>`;
+    else if (d)
+      body = `<dl class="dl"><div><dt>Status</dt><dd>${AM_ST[d.status] || d.status}</dd></div><div><dt>Tracking</dt><dd>${esc(d.tracking)}</dd></div>${d.rider ? `<div><dt>Rider</dt><dd>${esc(d.rider)}${d.riderPhone ? ` · <a href="tel:${esc(d.riderPhone)}">${esc(d.riderPhone)}</a>` : ""}</dd></div>` : ""}${d.pin ? `<div><dt>Your delivery PIN</dt><dd><b style="font-size:20px;letter-spacing:.2em">${esc(d.pin)}</b></dd></div>` : ""}</dl>
+        ${d.pin ? `<p class="hint" style="margin:0">Give this PIN to the rider only when you have your order.</p>` : ""}${buyer ? `<a class="btn btn--line btn--block" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">Track in AiMove</a>` : ""}`;
+    return `<section class="am-box">${head}${body}</section>`;
+  }
+  function aimovePayModal(o, after) {
+    const a = o.aimove;
+    const c = a.pay_to || {};
+    const b =
+      modal(`${xBtn}<div class="am-pop"><span class="am-pop__brand">AiMove</span><h2 class="mh" style="margin:6px 0 0">Pay the AiMove fare</h2>
+      <p class="hint" style="margin:4px 0 0">Order #${esc(o.code)} · ${ngn(a.total)} for delivery by AiMove. Paid to AiMove, not to the store.</p></div>
+      <button class="btn btn--block" type="button" id="amW" ${a.wallet >= a.total ? "" : "disabled"}>Pay from my AiMove wallet (${ngn(a.wallet)})</button>
+      ${a.wallet >= a.total ? "" : `<p class="hint" style="margin:0">Your AiMove wallet balance is too low. Pay by transfer instead:</p>`}
+      <dl class="dl"><div><dt>Bank</dt><dd>${esc(c.bank_name || "")}</dd></div><div><dt>Account name</dt><dd>${esc(c.account_name || "")}</dd></div>
+        <div><dt>Account number</dt><dd>${esc(c.account_number || "")}<button class="copy" type="button" id="cpAm" aria-label="Copy account number">${ic("copy")}</button></dd></div><div><dt>Amount</dt><dd>${ngn(a.total)}</dd></div></dl>
+      <form class="grid" id="amT" style="gap:12px" novalidate><div class="grid2">${field("sender", "Name on your account", SESSION.user.full_name, 'required autocomplete="name"')}${select("bank", "Your bank", BANKS, "", "Select bank")}</div>
+        <button class="btn btn--line btn--block" type="submit">I've sent ${ngn(a.total)} to AiMove</button></form>`);
+    $("#cpAm", b).addEventListener("click", () => copy(c.account_number || ""));
+    const done = async (body) => {
+      const r = await POST("aimove/partner/pay", { job: a.id, ...body });
+      toast(r.message);
+      after ? after() : viewOrders();
+    };
+    $("#amW", b).addEventListener("click", (e) =>
+      busy(e.currentTarget, () => done({ method: "wallet" }).catch((er) => toast(er.message))),
+    );
+    $("#amT", b).addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = values(e.target);
+      if (!v.bank) return fieldErrors(e.target, { fields: { bank: "Choose the bank you paid from." } });
+      submit(e.target, () => done({ method: "transfer", sender: v.sender, bank: v.bank }));
     });
   }
 
@@ -768,13 +867,16 @@
     const box = modal(`${xBtn}${back()}<h2 class="mh">Summary</h2>
       <div class="tbl-wrap"><table class="tbl tbl--sum"><thead><tr><th>Product</th><th>Quantity</th><th>Amount</th></tr></thead><tbody>
       ${c.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${i.qty}</td><td>${ngn(i.price * i.qty)}</td></tr>`).join("")}
-      <tr><td>Delivery Cost</td><td></td><td>${CO.delivery === "digital" ? "None (download)" : CO.delivery === "pickup" ? "Free (pick-up)" : "Added when you continue"}</td></tr>
+      <tr><td>Delivery Cost</td><td></td><td>${CO.delivery === "digital" ? "None (download)" : CO.delivery === "pickup" ? "Free (pick-up)" : `AiMove ${ngn((CO.amQuote || {}).total || 0)}, paid to AiMove`}</td></tr>
       <tr class="sum-total"><td>Subtotal</td><td></td><td>${ngn(sub)}</td></tr>
       </tbody></table></div>
       <p class="hint" style="margin:0">${CO.delivery === "digital" ? "You'll download your purchase from My orders once the store confirms your payment." : CO.delivery === "pickup" ? `Pick up from ${esc(c.store)}.` : `Deliver to ${esc([CO.address.street, CO.address.city, CO.address.state].join(", "))}.`}${c.items.some((i) => i.digital) && CO.delivery !== "digital" ? " Downloads are ready in My orders once payment is confirmed." : ""} You'll earn about ${Math.floor(sub / 100).toLocaleString("en-NG")} points.</p>
       <button type="button" class="link center" id="editItems">Edit items ↗</button>
       <form id="placeF" class="grid" novalidate><button class="btn btn--block" type="submit">Make Payment</button></form>`);
-    $("[data-back]", box).addEventListener("click", CO.delivery === "digital" ? cartModal : addressModal);
+    $("[data-back]", box).addEventListener(
+      "click",
+      CO.delivery === "digital" ? cartModal : CO.delivery === "delivery" ? aimoveQuoteModal : addressModal,
+    );
     $("#editItems", box).addEventListener("click", cartModal);
     $("#placeF", box).addEventListener("submit", (e) => {
       e.preventDefault();
@@ -848,6 +950,7 @@
     const box = modal(
       `${xBtn}${dots}<h2 class="mh center">We're confirming your payment</h2>
       <p class="sub">Hello ${esc(first(SESSION.user.full_name))}, we are waiting for ${esc(o.store_name || "the store")} to confirm your payment of ${ngn(o.total)}. Please hold on; we will let you know when you are set to continue. You can close this: the order stays in your dashboard.</p>
+      ${o.aimove && o.aimove.status === "awaiting_payment" ? `<button class="btn btn--block" type="button" data-ampay="${esc(o.code)}">Now pay the AiMove fare (${ngn(o.aimove.total)})</button>` : ""}
       <a class="btn btn--line btn--block" href="#/orders">Go to my dashboard</a>`,
       "modal--small",
     );
@@ -947,12 +1050,13 @@
               .join("")}</div>`
           : ""
       }
+      ${aimoveBox(o, true)}
       <dl class="dl">${o.items.map((i) => `<div><dt>${esc(i.name)} × ${i.qty}${i.digital ? " (" + esc(i.format) + ")" : ""}</dt><dd>${ngn(i.price * i.qty)}</dd></div>`).join("")}
-        <div><dt>Delivery</dt><dd>${o.delivery === "digital" ? "Download" : o.delivery === "pickup" ? "Pick-up" : ngn(o.delivery_fee)}</dd></div>
+        <div><dt>Delivery</dt><dd>${o.delivery === "digital" ? "Download" : o.delivery === "pickup" ? "Pick-up" : "By AiMove" + (o.aimove ? " (" + ngn(o.aimove.total) + ", paid to AiMove)" : "")}</dd></div>
         <div><dt>Total</dt><dd>${ngn(o.total)}</dd></div>
         <div><dt>Status</dt><dd>${pill(o.status)}</dd></div></dl>
       ${o.status === "awaiting_payment" ? `<button class="btn btn--block" type="button" id="payNow">Pay now</button>` : ""}
-      ${["ready", "shipped"].includes(o.status) ? `<button class="btn btn--block" type="button" id="gotIt">I've received my order</button>` : ""}
+      ${["ready", "shipped"].includes(o.status) && o.delivery !== "delivery" ? `<button class="btn btn--block" type="button" id="gotIt">I've received my order</button>` : ""}
       ${["awaiting_payment", "payment_sent"].includes(o.status) ? `<button class="btn btn--line btn--block" type="button" id="cancelO">Cancel order</button>` : ""}`);
     const pay = $("#payNow", box);
     if (pay) pay.addEventListener("click", () => transferModal(o));
@@ -1494,18 +1598,23 @@
         processing:
           o.delivery === "pickup"
             ? [["ready", "Ready for pick-up", ""]]
+            : o.delivery === "delivery"
+              ? [["ready", "Packed: call the AiMove rider", ""]]
+              : [
+                  ["ready", "Ready to ship", ""],
+                  ["shipped", "Mark as shipped", "btn--line"],
+                ],
+        ready:
+          o.delivery === "delivery"
+            ? []
             : [
-                ["ready", "Ready to ship", ""],
-                ["shipped", "Mark as shipped", "btn--line"],
+                [
+                  o.delivery === "pickup" ? "delivered" : "shipped",
+                  o.delivery === "pickup" ? "Collected by buyer" : "Mark as shipped",
+                  "",
+                ],
               ],
-        ready: [
-          [
-            o.delivery === "pickup" ? "delivered" : "shipped",
-            o.delivery === "pickup" ? "Collected by buyer" : "Mark as shipped",
-            "",
-          ],
-        ],
-        shipped: [["delivered", "Mark as delivered", ""]],
+        shipped: o.delivery === "delivery" ? [] : [["delivered", "Mark as delivered", ""]],
       }[o.status] || [];
     const i0 = o.items[0] || {};
     const box = modal(`${xBtn}<h2 class="mh">Details</h2>
@@ -1522,6 +1631,7 @@
         ${o.pay_sender ? `<div><dt>Paid from</dt><dd>${esc(o.pay_sender)} (${esc(o.pay_bank || "")})</dd></div>` : ""}
         <div><dt>Status</dt><dd>${pill(o.status)}</dd></div>
       </dl>
+      ${aimoveBox(o, false)}
       ${o.status === "payment_sent" ? `<p class="hint" style="margin:0">Check that ${ngn(o.total)} from ${esc(o.pay_sender)} arrived in your account before confirming.</p>` : ""}
       ${o.status === "awaiting_payment" ? `<p class="hint" style="margin:0">The buyer hasn't said they've paid yet. Only confirm if the money is in your account.</p>` : ""}
       ${actions.length ? `<div class="row-btns">${actions.map(([x, t, c]) => `<button class="btn ${c}" type="button" data-act="${x}">${t}</button>`).join("")}</div>` : ""}`);

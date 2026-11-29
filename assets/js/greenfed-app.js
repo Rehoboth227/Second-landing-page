@@ -695,6 +695,55 @@
     };
   };
 
+  // ------------------------------------------------------------ AiMove delivery (one account, every Rehohub service)
+  const AM_ST = {
+    REQUESTED: "Finding a rider",
+    ASSIGNED: "Rider on the way to GreenFed",
+    PICKED_UP: "Picked up",
+    IN_TRANSIT: "On the way to you",
+    DELIVERED: "Delivered",
+    CANCELLED: "Cancelled",
+  };
+  function amBox(o) {
+    const a = o.aimove;
+    if (!a) return "";
+    const d = a.delivery;
+    let body = "";
+    if (a.status === "cancelled")
+      body = `<p class="mute">The AiMove delivery was cancelled. Any fare you paid is back in your AiMove wallet.</p>`;
+    else if (a.status === "awaiting_payment")
+      body = `<p class="mute">Pay the AiMove fare so a rider can bring your groceries once they're packed. It's paid to AiMove, separately from your groceries.</p><button class="btn btn--sm" data-act="am-pay" data-id="${o.id}">Pay AiMove fare ${money(a.total)}</button>`;
+    else if (a.status === "payment_sent")
+      body = `<p class="mute">We're confirming your transfer for the AiMove fare.</p>`;
+    else if (a.status === "paid")
+      body = `<p class="mute">Fare paid. An AiMove rider is sent as soon as your groceries are packed.</p>`;
+    else if (d)
+      body = `<dl class="kv"><div><dt>Status</dt><dd>${AM_ST[d.status] || d.status}</dd></div><div><dt>Tracking</dt><dd>${esc(d.tracking)}</dd></div>${d.rider ? `<div><dt>Rider</dt><dd>${esc(d.rider)}${d.riderPhone ? ` · <a class="link" href="tel:${esc(d.riderPhone)}">${esc(d.riderPhone)}</a>` : ""}</dd></div>` : ""}</dl>
+        ${d.pin ? `<div class="pin"><span>Your delivery PIN. Give it to the rider only when you have your groceries.</span><strong>${esc(d.pin)}</strong></div>` : ""}
+        <a class="btn btn--line btn--sm" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">Track in AiMove</a>`;
+    return `<section class="card stack" style="border:1.5px solid #cfe0fb"><div class="row row--sb wrap"><h2 class="h" style="margin:0">Delivery by AiMove</h2><b>${money(a.total)}</b></div>${body}</section>`;
+  }
+  function amPayModal(o) {
+    const a = o.aimove;
+    const c = a.pay_to || {};
+    modal(`<h2>Pay the AiMove fare</h2><p class="mute">Grocery order #${esc(o.id)} · ${money(a.total)} for delivery by AiMove. Paid to AiMove, not to GreenFed.</p>
+      <button class="btn btn--block" data-act="am-wallet" data-job="${a.id}" ${a.wallet >= a.total ? "" : "disabled"}>Pay from my AiMove wallet (${money(a.wallet)})</button>
+      ${a.wallet >= a.total ? "" : `<p class="mute" style="font-size:13px">Your AiMove wallet balance is too low. Pay by transfer instead:</p>`}
+      <dl class="kv"><div><dt>Bank</dt><dd>${esc(c.bank_name || "")}</dd></div><div><dt>Account name</dt><dd>${esc(c.account_name || "")}</dd></div><div><dt>Account number</dt><dd>${esc(c.account_number || "")}</dd></div><div><dt>Amount</dt><dd>${money(a.total)}</dd></div></dl>
+      <form class="stack" data-form="ampay" data-job="${a.id}" novalidate><div class="grid2"><label class="field"><span>Name on your account</span><input class="inp" name="sender" value="${esc(S.user.name)}"></label><label class="field"><span>Your bank</span><input class="inp" name="bank" placeholder="e.g. GTBank, OPay"></label></div>
+        <p class="err" data-err hidden></p><div class="grid2"><button type="button" class="btn btn--ghost" data-close>Later</button><button class="btn">I've sent ${money(a.total)} to AiMove</button></div></form>`);
+  }
+  // The pop-up shown when checking out groceries: the AiMove fare for this address.
+  let PENDING_GROCERY = null;
+  function amQuoteModal(r, body) {
+    PENDING_GROCERY = body;
+    const f = r.fare;
+    modal(`<h2>Delivery by AiMove</h2><p class="mute">An AiMove rider collects your groceries from GreenFed and brings them to you.</p>
+      <dl class="kv"><div><dt>From</dt><dd>${esc(r.from)}</dd></div><div><dt>To</dt><dd>${esc(r.to)}</dd></div><div><dt>Distance</dt><dd>${f.km} km${f.kmSource === "road" ? " by road" : " (estimate)"} · about ${f.minutes} min</dd></div><div><dt>Vehicle</dt><dd>${esc(f.vehicleName)}</dd></div><div class="tot"><dt>AiMove fare</dt><dd><b>${money(f.total)}</b></dd></div></dl>
+      <p class="mute" style="font-size:13px">Paid to AiMove (not GreenFed): from your AiMove wallet${r.wallet ? ` (balance ${money(r.wallet)})` : ""}, or by transfer to ${esc(r.collect.account_name)}, ${esc(r.collect.bank_name)} ${esc(r.collect.account_number)}. Held safely until the rider hands over your groceries with your delivery PIN.</p>
+      <div class="grid2"><button type="button" class="btn btn--ghost" data-close>Back</button><button class="btn" data-act="am-place">Use AiMove and continue</button></div>`);
+  }
+
   V.pay = (q) => {
     const o = order(q.get("id"));
     if (!o || o.owner) return go("#/orders");
@@ -710,6 +759,7 @@
       <div class="row wrap"><button class="btn btn--line btn--sm" data-act="copy" data-v="${esc(b.account_number || "")}">${ic("link")}Copy account number</button><button class="btn btn--line btn--sm" data-act="copy" data-v="${esc(ref)}">${ic("link")}Copy reference ${esc(ref)}</button></div>
       <ol class="tl"><li class="${sent ? "done" : "now"}"><b>Transfer exactly ${money(o.total)}</b><small>From any Nigerian bank app. Put ${esc(ref)} in the narration if you can.</small></li><li class="${sent ? "now" : ""}"><b>Tell us you've paid</b><small>We check the account and confirm, usually within a few hours.</small></li><li><b>${o.kind === "plan" ? "A nutritionist picks up your plan" : "We gather, check and pack your groceries"}</b><small>You'll see each step here and in Notifications.</small></li></ol>
       ${o.note ? `<div class="pin" style="background:var(--r-soft)"><span><b>We couldn't confirm your last transfer:</b> ${esc(o.note)}</span></div>` : ""}
+      ${amBox(o)}
       ${
         sent
           ? `<div class="pin"><span><b>Thanks.</b> You told us you paid from ${esc(o.paySender)} (${esc(o.payBank)}). We're confirming it now.</span></div>`
@@ -810,8 +860,9 @@
           })
           .join("")}</ul></section>
       ${warn.length ? `<div class="pin" style="background:var(--r-soft)"><span><b>Allergy check:</b> ${esc(warn.map((w) => w.name).join(", "))} contain${warn.length === 1 ? "s" : ""} ${esc([...new Set(warn.flatMap((w) => w.al.filter((a) => allAl.includes(a))))].join(", ").toLowerCase())}, which someone in your household is allergic to.</span></div>` : ""}
-      <section class="card stack"><h2 class="h" style="margin:0">Delivery</h2>
+      <section class="card stack"><h2 class="h" style="margin:0">Delivery by AiMove</h2><p class="mute" style="font-size:13px;margin:0">An AiMove rider brings your groceries. You'll see the AiMove fare for your address next.</p>
         <label class="field"><span>Delivery address</span><input class="inp" name="address" value="${esc(S.user.address)}"></label>
+        <div class="grid2"><label class="field"><span>State</span><select class="inp" name="state">${["Lagos", "Ogun", "FCT Abuja", "Oyo", "Rivers"].map((x) => `<option>${x}</option>`).join("")}</select></label><label class="field"><span>Phone for the rider</span><input class="inp" name="phone" type="tel" value="${esc(S.user.phone || "")}"></label></div>
         <label class="field"><span>Delivery slot</span><select class="inp" name="slot">${(S.settings.slots || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></label>
         <div class="toggle-row"><div><b>Deliver every week</b><small class="mute">Farm-fresh produce on the same day each week</small></div><label class="switch"><input type="checkbox" name="weekly" checked aria-label="Deliver every week"><span></span></label></div></section></div>
       <aside class="stack" style="position:sticky;top:20px"><section class="card stack"><dl class="kv"><div><dt>Subtotal</dt><dd>${money(rows.reduce((a, [id, q]) => a + item(id).price * q, 0))}</dd></div><div><dt>Offers</dt><dd style="color:var(--p)">−${money(rows.reduce((a, [id, q]) => a + (item(id).price - priceOf(item(id))) * q, 0))}</dd></div><div class="tot"><dt>Total</dt><dd><b>${money(cartTotal())}</b></dd></div></dl>
@@ -853,10 +904,11 @@
       title: isG ? "Tracking order" : "Meal plan request",
       back: "#/orders",
       html: `<div class="cols"><div class="stack">
-      ${isG && o.status === "EN_ROUTE" ? `<div class="map"><svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-label="Map of the delivery route"><g class="roads" fill="none" stroke-width="9"><path d="M-10 60 L410 90"/><path d="M-10 170 L410 150"/><path d="M90 -10 L120 240"/><path d="M250 -10 L230 240"/></g><path class="route" d="M60 150 C120 120 130 70 200 64 S300 40 340 30" fill="none" stroke="#27A844" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="150" r="9" fill="#27A844"/><path d="M340 14c-7 0-11 5-11 10 0 8 11 17 11 17s11-9 11-17c0-5-4-10-11-10z" fill="#F59E0B"/><g class="rider moving" style="--at:60%"><circle r="11" fill="#fff"/><circle r="8" fill="#27A844"/></g></svg><span class="map__live" style="color:var(--p)">● Your order is on the way</span><div class="map__eta"><small>${esc(o.staff.delivery || "GreenFed delivery")}</small><b>${esc(o.slot)}</b></div></div>` : ""}
+      ${isG && o.status === "EN_ROUTE" ? `<div class="map"><svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-label="Map of the delivery route"><g class="roads" fill="none" stroke-width="9"><path d="M-10 60 L410 90"/><path d="M-10 170 L410 150"/><path d="M90 -10 L120 240"/><path d="M250 -10 L230 240"/></g><path class="route" d="M60 150 C120 120 130 70 200 64 S300 40 340 30" fill="none" stroke="#27A844" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="150" r="9" fill="#27A844"/><path d="M340 14c-7 0-11 5-11 10 0 8 11 17 11 17s11-9 11-17c0-5-4-10-11-10z" fill="#F59E0B"/><g class="rider moving" style="--at:60%"><circle r="11" fill="#fff"/><circle r="8" fill="#27A844"/></g></svg><span class="map__live" style="color:var(--p)">● Your order is on the way</span><div class="map__eta"><small>${esc((o.aimove && o.aimove.delivery && o.aimove.delivery.rider) || o.staff.delivery || "GreenFed delivery")}</small><b>${esc(o.slot)}</b></div></div>` : ""}
       <section class="card stack"><div class="row row--sb wrap"><div><small class="mute">${isG ? "Grocery order" : "Meal plan"}</small><p class="h" style="margin:0">${isG ? "#" + esc(o.id) : esc(o.name)}</p></div>${chip(o.status)}</div>${timeline(o)}
         ${isG && paidOrder(o) && o.status !== "PAID" ? `<p class="mute" style="font-size:13px">Tap the stars to review each stage.</p>` : ""}</section>
       ${payBox}
+      ${amBox(o)}
       ${o.kind === "plan" && o.status === "DELIVERED" ? `<a class="btn" href="#/plans/${o.id}">View my plan</a>` : ""}</div>
     <div class="stack">
       <section class="card stack"><h2 class="h" style="margin:0">Details</h2>${
@@ -1110,13 +1162,16 @@
           ? ["Mark as gathered", "gathered"]
           : t === "qa"
             ? ["Pass quality check", "passed"]
-            : act.status === "PACKAGED"
-              ? ["Out for delivery", "out"]
-              : ["Mark delivered", "delivered"];
+            : act.aimove
+              ? null
+              : act.status === "PACKAGED"
+                ? ["Out for delivery", "out"]
+                : ["Mark delivered", "delivered"];
       actHtml = `<section class="job job--active"><div class="row row--sb wrap"><b>Current order · ${esc(isP ? act.name : "#" + act.id)}</b>${chip(act.status)}</div>
         <dl class="kv"><div><dt>Client</dt><dd>${esc(owner(act))}</dd></div>${isP ? `<div><dt>Persons</dt><dd>${persons(act)}</dd></div><div><dt>Weeks</dt><dd>${act.weeks}</dd></div><div><dt>Meals</dt><dd>${esc(act.meals.join(", "))}</dd></div><div><dt>Allergies</dt><dd>${esc(act.allergies.join(", ") || "None")}</dd></div>${act.info ? `<div><dt>Notes</dt><dd>${esc(act.info)}</dd></div>` : ""}` : `<div><dt>Items</dt><dd>${esc(linesText(act))}</dd></div><div><dt>Deliver to</dt><dd>${esc(act.address)}</dd></div><div><dt>Slot</dt><dd>${esc(act.slot)}</dd></div>`}</dl>
         ${isP && act.status === "IN_PROGRESS" ? planEditor(act) : ""}
-        ${step ? `<button class="btn btn--o" data-act="emp-step" data-id="${act.id}" data-s="${step[1]}">${step[0]}</button>` : ""}</section>`;
+        ${step ? `<button class="btn btn--o" data-act="emp-step" data-id="${act.id}" data-s="${step[1]}">${step[0]}</button>` : ""}
+        ${!isP && act.aimove && t === "delivery" ? `<p class="mute">Packed. An AiMove rider collects it${act.aimove.delivery ? ` (${esc(AM_ST[act.aimove.delivery.status] || act.aimove.delivery.status)}, ${esc(act.aimove.delivery.tracking)})` : " once the customer's AiMove fare is paid"}; the order updates itself when the rider picks it up and delivers it.</p>` : ""}</section>`;
     }
     const health = t === "health";
     return {
@@ -1225,6 +1280,9 @@
         <h2 class="h" style="margin:0">Bank account customers pay into</h2>
         <div class="grid2"><label class="field"><span>Bank</span><input class="inp" name="bank_name" value="${esc(b.bank_name)}"></label><label class="field"><span>Account number</span><input class="inp" name="account_number" inputmode="numeric" maxlength="10" value="${esc(b.account_number)}"></label></div>
         <label class="field"><span>Account name</span><input class="inp" name="account_name" value="${esc(b.account_name)}"></label>
+        <h2 class="h" style="margin:0">Where AiMove riders collect groceries</h2>
+        <label class="field"><span>GreenFed hub address</span><input class="inp" name="hub_address" value="${esc((st.hub || {}).address || "")}"></label>
+        <div class="grid2"><label class="field"><span>State</span><input class="inp" name="hub_state" value="${esc((st.hub || {}).state || "Lagos")}"></label><label class="field"><span>Hub phone</span><input class="inp" name="hub_phone" value="${esc((st.hub || {}).phone || "")}"></label></div>
         <p class="mute" style="font-size:13px">New prices apply to new orders. Orders already placed keep their price.</p><p class="err" data-err hidden></p><button class="btn btn--sm" style="justify-self:start">Save</button></form>
       <section class="card tbl"><div class="row row--sb wrap" style="padding:8px 0"><h2 class="h" style="margin:0">Grocery items</h2><button class="btn btn--sm" data-act="item-edit">${ic("plus")}Add item</button></div><table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Discount</th><th>Status</th><th><span class="sr-only">Edit</span></th></tr></thead><tbody>${ITEMS.map(
         (it) =>
@@ -1554,6 +1612,23 @@
     if (a === "close-complaint") act(api("greenfed/admin", { action: "resolve_complaint", id: +id }), "Resolved");
     if (a === "resolve") act(api("greenfed/admin", { action: "resolve_conflict", id: +id }), "Conflict resolved");
     if (a === "item-edit") itemModal(id);
+    if (a === "am-pay") {
+      const o = order(id);
+      if (o && o.aimove) amPayModal(o);
+    }
+    if (a === "am-wallet") {
+      b.disabled = true;
+      act(api("aimove/partner/pay", { job: +b.dataset.job, method: "wallet" })).then(() => closeModal());
+    }
+    if (a === "am-place" && PENDING_GROCERY) {
+      b.disabled = true;
+      act(api("greenfed/order", PENDING_GROCERY), "Order placed", (r) => {
+        PENDING_GROCERY = null;
+        S.cart = {};
+        save();
+        go("#/pay?id=" + r.id);
+      }).then(() => (b.disabled = false));
+    }
   });
   document.addEventListener("change", (e) => {
     const t = e.target,
@@ -1662,25 +1737,38 @@
         () => go("#/success?id=" + id),
       );
     },
-    checkout(f) {
+    async checkout(f) {
       if (!f.address.value.trim()) return err(f, "Enter a delivery address.");
-      send(
-        f,
-        "greenfed/order",
-        {
-          kind: "grocery",
-          items: Object.entries(S.cart),
-          address: f.address.value.trim(),
-          slot: f.slot.value,
-          weekly: f.weekly.checked,
-        },
-        "Order placed",
-        (r) => {
-          S.cart = {};
-          save();
-          go("#/pay?id=" + r.id);
-        },
-      );
+      if (!/^\+?[0-9 ()-]{7,20}$/.test(f.phone.value.trim()))
+        return err(f, "Enter a phone number the AiMove rider can call.");
+      const body = {
+        kind: "grocery",
+        items: Object.entries(S.cart),
+        address: f.address.value.trim(),
+        state: f.state.value,
+        phone: f.phone.value.trim(),
+        slot: f.slot.value,
+        weekly: f.weekly.checked,
+      };
+      try {
+        const r = await api("aimove/partner/quote", {
+          source: "greenfed",
+          address: { street: body.address, state: body.state, phone: body.phone },
+        });
+        amQuoteModal(r, body);
+      } catch (er) {
+        err(f, er.message);
+      }
+    },
+    async ampay(f) {
+      if (f.sender.value.trim().length < 2 || f.bank.value.trim().length < 2)
+        return err(f, "Enter the name and bank you paid from.");
+      send(f, "aimove/partner/pay", {
+        job: +f.dataset.job,
+        method: "transfer",
+        sender: f.sender.value.trim(),
+        bank: f.bank.value.trim(),
+      });
     },
     member(f) {
       if (!f.name.value.trim()) return err(f, "Enter a name.");
@@ -1805,6 +1893,9 @@
         bank_name: f.bank_name.value.trim(),
         account_name: f.account_name.value.trim(),
         account_number: f.account_number.value.trim(),
+        hub_address: f.hub_address.value.trim(),
+        hub_state: f.hub_state.value.trim(),
+        hub_phone: f.hub_phone.value.trim(),
       });
     },
     item(f) {

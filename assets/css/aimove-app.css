@@ -1967,3 +1967,19 @@ body.dark .earn {
   min-width: 0;
   flex-basis: 180px;
 }
+
+/* New delivery request pop-up for riders */
+.job-pop {
+  display: grid;
+  gap: 8px;
+}
+.job-pop__tag {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 700;
+  color: var(--o, #f59e0b);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 12px;
+}

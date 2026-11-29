@@ -171,6 +171,10 @@ function aipay_order_out(array $o, bool $withBank = false): array
             ];
         }, $items),
     ];
+    if ($o['delivery'] === 'delivery') {
+        $me = current_user();
+        $out['aimove'] = amp_out(amp_job('aipay', (int) $o['id']), $me && (int) $me['id'] === (int) $o['buyer_id']);
+    }
     if (isset($o['buyer_name'])) {
         $out['buyer_name'] = $o['buyer_name'];
         $out['buyer_phone'] = $o['buyer_phone'] ?? null;
@@ -714,11 +718,13 @@ function r_aipay_order_create(): never
         $pdo->rollBack();
         fail(422, 'invalid', "You can't buy from your own store.");
     }
+    // Delivery is by AiMove: the buyer pays the AiMove fare to AiMove (not to the store), so it is not in this order's total.
     $fee = 0;
+    $amFare = null;
     if ($delivery === 'delivery') {
-        $store = $rows[0];
-        $fee = strcasecmp(trim((string) $store['city']), $address['city']) === 0 && $store['state'] === $address['state'] ? AIPAY_DELIVERY_FEES['city']
-            : ($store['state'] === $address['state'] ? AIPAY_DELIVERY_FEES['state'] : AIPAY_DELIVERY_FEES['country']);
+        $amFrom = amp_origin('aipay', $merchant);
+        $amTo = ['addr' => trim($address['street'] . ', ' . $address['city'], ', '), 'state' => $address['state'], 'phone' => $address['phone'], 'name' => $u['full_name'], 'note' => ''];
+        $amFare = amp_quote($amFrom, $amTo);
     }
     do {
         $code = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
@@ -735,6 +741,9 @@ function r_aipay_order_create(): never
         } else {
             q('UPDATE aipay_products SET stock = stock - ? WHERE id = ?', [$qty, (int) $p['id']]);
         }
+    }
+    if ($amFare) {
+        amp_create('aipay', $oid, $uid, $amFrom, $amTo, mb_substr(implode(', ', array_map(fn ($p) => $want[(int) $p['id']] . ' × ' . $p['name'], $rows)), 0, 150), $amFare);
     }
     $pdo->commit();
     if (aipay_prefs($merchant)['settings']['orderNew']) {
@@ -811,10 +820,12 @@ function r_aipay_order_buyer(): never
         db()->beginTransaction();
         q("UPDATE aipay_orders SET status = 'cancelled', cancel_note = 'Cancelled by the buyer' WHERE id = ?", [(int) $o['id']]);
         aipay_restock((int) $o['id']);
+        amp_cancel('aipay', (int) $o['id']);
         db()->commit();
         aipay_note($merchant, "Order $ref was cancelled by the buyer.", 'order');
     } elseif ($action === 'received') {
         if (!in_array($o['status'], ['ready', 'shipped'], true)) fail(409, 'state', 'This order has not been sent yet.');
+        if ($o['delivery'] === 'delivery') fail(409, 'state', 'Your AiMove rider completes the delivery when you give them your delivery PIN.');
         q("UPDATE aipay_orders SET status = 'delivered' WHERE id = ?", [(int) $o['id']]);
         if (aipay_prefs($merchant)['settings']['orderStatus']) {
             aipay_note($merchant, "{$u['full_name']} received order $ref.", 'order');
@@ -856,6 +867,9 @@ function r_aipay_sale_update(): never
         fail(422, 'invalid', 'Unknown action.');
     }
     [$from, $to] = $moves[$action];
+    if ($o['delivery'] === 'delivery' && in_array($action, ['shipped', 'delivered'], true)) {
+        fail(409, 'state', 'An AiMove rider collects this order. Mark it ready and the rider updates it from there.');
+    }
     if (!in_array($o['status'], $from, true)) {
         fail(409, 'state', 'This order has moved on. Reload to see its latest status.');
     }
@@ -867,17 +881,21 @@ function r_aipay_sale_update(): never
     } elseif ($action === 'cancel') {
         q("UPDATE aipay_orders SET status = 'cancelled', cancel_note = ? WHERE id = ?", [$note ?: 'Cancelled by the store', (int) $o['id']]);
         aipay_restock((int) $o['id']);
+        amp_cancel('aipay', (int) $o['id']);
     } elseif ($action === 'not_received') {
         q("UPDATE aipay_orders SET status = 'awaiting_payment', pay_sender = NULL, pay_bank = NULL WHERE id = ?", [(int) $o['id']]);
     } else {
         q('UPDATE aipay_orders SET status = ? WHERE id = ?', [$to, (int) $o['id']]);
     }
     db()->commit();
+    if ($action === 'ready' && $o['delivery'] === 'delivery' && ($j = amp_job('aipay', (int) $o['id']))) {
+        amp_try_dispatch((int) $j['id']);
+    }
     $store = $o['store_name'] ?: 'The store';
     $msg = [
         'confirm_payment' => "Your payment of " . naira((int) $o['total']) . " for order $ref is confirmed. " . ($o['delivery'] === 'digital' ? 'Your download is ready in My orders.' : "$store is preparing it."),
         'not_received' => "$store has not received your payment for order $ref yet. Check the transfer and tell them again when it's sent.",
-        'ready' => $o['delivery'] === 'pickup' ? "Order $ref is ready for pick-up at $store." : "Order $ref is packed and ready to ship.",
+        'ready' => $o['delivery'] === 'pickup' ? "Order $ref is ready for pick-up at $store." : "Order $ref is packed. An AiMove rider is on the way to collect it" . (($j = amp_job('aipay', (int) $o['id'])) && $j['status'] !== 'paid' && $j['status'] !== 'dispatched' ? ' as soon as you pay the delivery fare.' : '.'),
         'shipped' => "Order $ref is on its way.",
         'delivered' => "Order $ref has been delivered. Enjoy!",
         'cancel' => "Order $ref was cancelled by $store." . ($note ? " Reason: $note" : ''),

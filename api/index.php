@@ -18,6 +18,7 @@ require __DIR__ . '/lib/greenfed.php';
 require __DIR__ . '/lib/airise.php';
 require __DIR__ . '/lib/airise_hub.php';
 require __DIR__ . '/lib/admin_payments.php';
+require __DIR__ . '/lib/aimove_partner.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -146,6 +147,8 @@ $routes = [
     'POST aimove/delivery' => 'r_am_delivery',
     'GET aimove/track' => 'r_am_track',
     'POST aimove/topup' => 'r_am_topup',
+    'POST aimove/partner/quote' => 'r_amp_quote',
+    'POST aimove/partner/pay' => 'r_amp_pay',
     'POST aimove/payout' => 'r_am_payout',
     'POST aimove/review' => 'r_am_review',
     'POST aimove/profile' => 'r_am_profile',

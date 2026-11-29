@@ -363,6 +363,43 @@ Run this **after** migrations 004 and 005.
   inside the employer area.
 - **Admin console → AiRise courses → "Opportunities posted by employers"** lets you remove any post.
 
+## Updating a site that is already live: AiPay and GreenFed deliveries by AiMove (November 2026)
+
+Run this **after** migrations 002 to 006.
+
+1. cPanel → **phpMyAdmin** → your Rehohub database → **SQL** tab. Paste everything from
+   `database/migrations-007-aimove-partner-deliveries.sql` and press **Go**. It adds one table and GreenFed's
+   pickup address.
+2. Upload the new files as usual, including `api/lib/aimove_partner.php`.
+3. Sign in as an administrator, open **GreenFed → Prices and bank** and enter the real **GreenFed hub
+   address**, state and phone (where AiMove riders collect groceries). It starts as a placeholder.
+
+**How it works.** One Rehohub account uses every service, so the buyer is also the AiMove customer of their
+delivery and sees it in AiMove too.
+
+- **AiPay:** at checkout, "Delivery by AiMove" shows a pop-up with the real AiMove fare from the store to the
+  buyer's address. The goods are paid to the seller as before; the **AiMove fare is paid to AiMove**, from the
+  buyer's AiMove wallet or by transfer to Rehohub (Moniepoint 810512715). Transfers appear in **Admin
+  console → Payments to confirm**. When the seller marks the order **ready** (packed) and the fare is paid, the
+  job is sent to AiMove riders: online riders get a pop-up. The order shows "on the way" when the rider picks
+  it up and "delivered" when the buyer gives the rider their delivery PIN; the rider's 85% is released then.
+  Sellers no longer mark delivery orders shipped or delivered themselves. Pick-up and downloads are unchanged.
+- **GreenFed:** groceries are delivered by AiMove the same way. The customer sees the AiMove fare at checkout
+  and pays it to AiMove. Supply, quality and packing staff work as before; when packaging marks an order
+  packed, an AiMove rider is sent from the GreenFed hub, and the order moves to "on the way" and "delivered"
+  by itself.
+- If an order is cancelled before dispatch, a paid fare goes back to the buyer's AiMove wallet.
+
+## Invitations and approvals
+
+**Approvals** (Admin console → Applications) are for people who **sign up themselves** for a role that needs
+checking: sellers, riders, GreenFed staff, AiRise trainers and employers. **Invitations** are still needed
+for **administrators**, because nobody can sign up as an administrator (that would be a security hole). You
+can also invite a person straight into any role to skip their application.
+
+Send the invitation to the person's own email and let them open it there. If you click it yourself while
+signed in as the administrator, the page now explains this and offers "Sign out and continue as …".
+
 ## Google Maps for AiMove (optional, recommended)
 
 Without keys, AiMove estimates distances from the addresses and shows an illustrated map. With

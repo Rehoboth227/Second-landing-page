@@ -709,7 +709,10 @@
       vehicle: v("vehicle") || "auto",
     };
     d.km = d.origin.addr && d.dest.addr ? estKm(d.origin, d.dest) : 14.5;
-    const hour = d.type === "SCHEDULED" ? parseInt(d.slot, 10) : new Date().getHours();
+    const hour =
+      d.type === "SCHEDULED"
+        ? parseInt(d.slot, 10)
+        : Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Africa/Lagos" }).format(new Date()));
     d.fare = fare({ kg: d.kg, km: d.km, type: d.type, hour, vehicle: d.vehicle, worth: d.worth });
     return d;
   }
@@ -1805,5 +1808,37 @@
     if (after && !/^#\/(welcome|start|login|signup)/.test(after)) return go(after);
     render();
   }
-  boot();
+  // New delivery requests pop up for online riders (including AiPay and GreenFed orders), checked every 15 seconds.
+  let seenJobs = null;
+  const PARTNER = { aipay: "AiPay order", greenfed: "GreenFed groceries" };
+  async function watchJobs() {
+    if (role() !== "rider" || !S.rider || !S.rider.online || document.hidden) return;
+    try {
+      await sync();
+    } catch (e) {
+      return;
+    }
+    const open = S.packages.filter((p) => p.status === "REQUESTED" && !p.rider);
+    if (seenJobs === null) {
+      seenJobs = new Set(open.map((p) => p.id));
+      return;
+    }
+    const fresh = open.filter((p) => !seenJobs.has(p.id));
+    open.forEach((p) => seenJobs.add(p.id));
+    if (location.hash.startsWith("#/rider") && !$(".modal")) render();
+    if (!fresh.length || $(".modal")) return;
+    const p = fresh[0];
+    const busy = S.packages.some((x) => x.rider === "me" && ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"].includes(x.status));
+    modal(`<div class="job-pop"><small class="job-pop__tag">${ic("bell")} New delivery request${p.partner ? " · " + PARTNER[p.partner] : ""}</small>
+      <h2 style="margin:6px 0 0">${esc(p.items)}</h2>
+      <ul class="route-mini"><li>${ic("target")}<span><b>Pickup</b><br>${esc(p.origin.addr)}</span></li><li>${ic("pin")}<span><b>Drop-off</b><br>${esc(p.dest.addr)}</span></li></ul>
+      <p class="mute">${p.km} km · ${p.kg} kg</p><p class="pay" style="font-size:20px">You earn ${naira(riderShareOf(p))}</p>
+      <div class="grid2"><button class="btn btn--ghost" data-close>Not now</button><button class="btn btn--o" data-act="accept" data-id="${p.id}" ${busy ? "disabled" : ""}>Accept</button></div>
+      ${busy ? `<p class="mute" style="font-size:13px">Finish your active delivery to accept another.</p>` : ""}</div>`);
+    try {
+      navigator.vibrate && navigator.vibrate([200, 100, 200]);
+    } catch (e) {}
+  }
+  setInterval(watchJobs, 15000);
+  boot().then(() => watchJobs());
 })();

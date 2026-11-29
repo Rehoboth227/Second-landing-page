@@ -22,7 +22,7 @@ function r_admin_payments(): never
             $out[] = [
                 'product' => 'aimove', 'kind' => $t['kind'], 'id' => (string) $t['id'], 'amount' => abs((int) $t['amount']),
                 'who' => $t['full_name'], 'email' => $t['email'], 'at' => $t['created_at'], 'own' => (int) $t['user_id'] === $uid,
-                'what' => $topup ? 'AiMove wallet top-up' : 'AiMove rider payout',
+                'what' => $topup ? (!empty($m['partner_job']) ? 'AiMove ' . lcfirst($t['title']) : 'AiMove wallet top-up') : 'AiMove rider payout',
                 'detail' => $topup ? 'Paid from ' . ($m['sender'] ?? '') . ' (' . ($m['bank'] ?? '') . ') into ' . AM_COLLECT['bank_name'] . ' ' . AM_COLLECT['account_number']
                     : 'Send to ' . ($m['bank'] ?? '') . ' ' . ($m['acct'] ?? '') . ' · ' . ($m['name'] ?? ''),
                 'yes' => $topup ? 'Money received' : 'I have paid it', 'no' => $topup ? 'Not received' : 'Return to earnings',
