@@ -417,9 +417,9 @@ Run this **after** migrations 001 to 007.
 - To change the rate or the 30 days, edit `AIPAY_REF_PER` and `AIPAY_REF_DAYS` at the top of
   `api/lib/aipay.php`.
 
-**AiMove logo.** The logo files are in `assets/img/aimove/`: `logo.svg` (for light backgrounds),
+**AiMove logo.** The logo is a map pin: the "o" in AiMove is a pin, and the icon is a white pin with an orange centre on the AiMove blue square. The files are in `assets/img/aimove/`: `logo.svg` (for light backgrounds),
 `logo-white.svg` (for dark backgrounds), `mark.svg` (the square icon) and PNG copies (`logo.png`,
-`logo-white.png`, `mark.png`, and `mark-1024.png` for app stores). The AiMove app and its browser tab use them.
+`logo-white.png`, `mark.png`, and `mark-1024.png` for app stores). The AiMove app, its browser tab, the AiMove card on the home page and the "Powered by AiMove" badge on the RehoTrans page use them.
 
 **AiRise information pages.** The pages in `services/rheti/` no longer link to the AiRise dashboard or the
 trainer studio, so they are information only. Trainers apply with **Apply to teach on AiRise** (it opens
