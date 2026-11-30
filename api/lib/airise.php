@@ -136,17 +136,19 @@ function air_trainer_lessons(array $d): array
 }
 
 /** What learners see of a published trainer course: no quiz answers. */
-function air_public_course(array $c, bool $withLessons = true): array
+function air_public_course(array $c, bool $withLessons = true, bool $open = true): array
 {
     $d = json_decode($c['data'], true) ?: [];
     $out = ['id' => 't' . $c['id'], 'title' => $c['title'], 'trainer' => $c['trainer'], 'trainerId' => (int) $c['trainer_id'],
         'track' => $d['track'] ?? '', 'level' => $d['level'] ?? '', 'hours' => (int) ($d['hours'] ?? 0), 'summary' => $d['summary'] ?? '',
         'outcomes' => $d['outcomes'] ?? '', 'skills' => $d['skills'] ?? [], 'cover' => $d['cover'] ?? null, 'pass' => (int) ($d['pass'] ?? 70),
-        'lessonCount' => count(air_trainer_lessons($d))];
+        'lessonCount' => count(air_trainer_lessons($d)), 'price' => max(0, (int) ($d['price'] ?? 0))];
     if ($withLessons) {
-        $out['lessons'] = air_trainer_lessons($d);
-        $out['questions'] = array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $d['questions'] ?? []);
-        $out['scenario'] = $d['scenario'] ?? '';
+        // A paid course nobody has bought shows its outline only: no files, quiz or scenario.
+        $out['lessons'] = array_map(fn ($l) => $open ? $l : array_merge($l, ['file' => null]), air_trainer_lessons($d));
+        $out['questions'] = $open ? array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $d['questions'] ?? []) : [];
+        $out['scenario'] = $open ? ($d['scenario'] ?? '') : '';
+        $out['locked'] = !$open;
     }
     return $out;
 }
@@ -213,6 +215,7 @@ function r_air_state(): never
     ], q("SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.status = 'published' ORDER BY c.published_at DESC LIMIT 200")->fetchAll());
     $out = [
         'roles' => $roles, 'done' => (object) $done, 'week' => $week, 'catalog' => $catalog,
+        'owned' => array_map(fn ($r) => 't' . $r['course_id'], q('SELECT course_id FROM airise_purchases WHERE learner_id = ?', [$uid])->fetchAll()),
         'certs' => array_map(fn ($c) => ['course' => $c['course'], 'title' => $c['title'], 'number' => $c['number'], 'at' => $c['issued_at']],
             q('SELECT * FROM airise_certs WHERE user_id = ? ORDER BY issued_at', [$uid])->fetchAll()),
         'quizzes' => array_map(fn ($a) => ['course' => $a['course'], 'score' => (int) $a['score'], 'total' => (int) $a['total'], 'passed' => (bool) $a['passed'], 'at' => $a['created_at']],
@@ -241,18 +244,26 @@ function r_air_course(): never
     $c = preg_match('/^t?(\d{1,9})$/', (string) ($_GET['id'] ?? ''), $m) ? air_course_row((int) $m[1]) : null;
     $mayPreview = $c && ((int) $c['trainer_id'] === (int) $u['id'] || in_array('admin', $roles, true));
     if (!$c || ($c['status'] !== 'published' && !$mayPreview)) fail(404, 'not_found', 'This course is not available.');
-    ok(['course' => air_public_course($c) + ['status' => $c['status']]]);
+    ok(['course' => air_public_course($c, true, air_course_open($c, (int) $u['id'], $roles)) + ['status' => $c['status'], 'online' => flw_on()]]);
 }
 
 // ------------------------------------------------------------------ learners
+function air_need_course(array $info, int $uid, array $roles): void
+{
+    if (isset($info['row']) && !air_course_open($info['row'], $uid, $roles)) {
+        fail(402, 'payment_required', 'Buy this course to start it.');
+    }
+}
+
 function r_air_progress(): never
 {
-    [$u] = air_require('learner', 'trainer', 'admin');
+    [$u, $roles] = air_require('learner', 'trainer', 'admin');
     $uid = (int) $u['id'];
     rate_limit('air-prog:' . $uid, 600, 3600);
     $key = str_in('course', 40);
     $info = air_course_info($key);
     if (!$info) fail(404, 'not_found', 'Course not found.');
+    air_need_course($info, $uid, $roles);
     $i = int_in('lesson');
     if ($i < 0 || $i >= count($info['lessons'])) fail(422, 'invalid', 'Lesson not found.');
     $l = $info['lessons'][$i];
@@ -269,12 +280,13 @@ function r_air_progress(): never
 
 function r_air_quiz(): never
 {
-    [$u] = air_require('learner', 'trainer', 'admin');
+    [$u, $roles] = air_require('learner', 'trainer', 'admin');
     $uid = (int) $u['id'];
     rate_limit('air-quiz:' . $uid, 30, 3600);
     $key = str_in('course', 40);
     $info = air_course_info($key);
     if (!$info || empty($info['data']['questions'])) fail(404, 'not_found', 'This course has no quiz.');
+    air_need_course($info, $uid, $roles);
     $qs = $info['data']['questions'];
     $ans = input()['answers'] ?? null;
     if (!is_array($ans) || count($ans) !== count($qs)) fail(422, 'invalid', 'Answer every question.');
@@ -345,6 +357,7 @@ function air_clean_course(array $in, int $uid): array
         'summary' => sub_in($in, 'summary', 2000), 'outcomes' => sub_in($in, 'outcomes', 2000), 'skills' => $skills,
         'cover' => $files($in['cover'] ?? null, 'cover'), 'modules' => $mods ?: [['title' => '', 'lessons' => [['title' => '', 'type' => 'Video', 'min' => 0, 'file' => null]]]],
         'questions' => $qs, 'scenario' => sub_in($in, 'scenario', 3000), 'pass' => max(40, min(100, (int) ($in['pass'] ?? 70))),
+        'price' => max(0, min(AIR_PRICE_MAX, (int) ($in['price'] ?? 0))), // 0: free
     ];
 }
 
@@ -360,6 +373,7 @@ function air_course_problem(array $d): ?string
     foreach ($d['questions'] as $i => $q) {
         if ($q['text'] === '' || $q['correct'] < 0 || $q['opts'][$q['correct']] === '') return 'Question ' . ($i + 1) . ' needs text and a correct answer.';
     }
+    if ($d['price'] > 0 && $d['price'] < AIR_PRICE_MIN) return 'A paid course costs at least NGN ' . number_format(AIR_PRICE_MIN) . '. Or make it free.';
     return null;
 }
 
@@ -384,6 +398,11 @@ function r_air_course_save(): never
     if ($d['title'] === '') fail(422, 'invalid', 'Give the course a title before saving.');
     $submit = ($in['action'] ?? '') === 'submit';
     if ($submit && ($p = air_course_problem($d))) fail(422, 'invalid', $p);
+    if ($submit && $d['price'] > 0) {
+        // Paid courses: the trainer's payout account must be saved (and linked to Flutterwave when online payment is on).
+        [$linked, $why] = air_link_trainer($uid);
+        if (!$linked) fail(422, 'payout', "Before sending a paid course: $why");
+    }
     $status = $submit ? 'review' : 'draft';
     if ($cur) {
         q('UPDATE airise_courses SET title = ?, data = ?, status = ?, submitted_at = ' . ($submit ? '?' : 'submitted_at') . ' WHERE id = ?',
@@ -436,9 +455,10 @@ function r_air_file(): never
     $allowed = $f && ((int) $f['owner_id'] === (int) $u['id'] || in_array('admin', $roles, true));
     if ($f && !$allowed && array_intersect(['learner', 'trainer'], $roles)) {
         $needle = '"id":' . (int) $f['id'] . ',';
-        foreach (q("SELECT data FROM airise_courses WHERE trainer_id = ? AND status = 'published'", [(int) $f['owner_id']])->fetchAll() as $c) {
-            if (str_contains($c['data'], $needle)) {
-                $allowed = true;
+        foreach (q("SELECT * FROM airise_courses WHERE trainer_id = ? AND status = 'published'", [(int) $f['owner_id']])->fetchAll() as $c) {
+            $cover = (int) ((json_decode($c['data'], true) ?: [])['cover']['id'] ?? 0) === (int) $f['id']; // the cover is the shop window
+            if (str_contains($c['data'], $needle) && ($cover || air_course_open($c, (int) $u['id'], $roles))) {
+                $allowed = true; // free course, or a paid one this learner bought
                 break;
             }
         }

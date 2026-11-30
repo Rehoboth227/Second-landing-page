@@ -303,7 +303,7 @@
             : ["JO", INSTRUCTOR, "AiRise instructor"];
         const tag = c.trainer ? esc(c.track || "Trainer course") : PHASES[c.phase];
         return `<a class="ccard card" href="learn.html?course=${esc(c.slug)}">
-          <div class="thumb ${c.trainer ? "thumb--p3" : thumbClass(c)}"${c.trainer && c.cover ? ` style="background-image:url('${RH.url("api/airise/file?id=" + c.cover.id)}');background-size:cover;background-position:center"` : ""}><span class="thumb__n">${c.trainer ? "New" : c.partner ? "Partner" : "Course " + c.n}</span>${c.trainer ? "" : `<span class="thumb__model">${c.model}</span>`}</div>
+          <div class="thumb ${c.trainer ? "thumb--p3" : thumbClass(c)}"${c.trainer && c.cover ? ` style="background-image:url('${RH.url("api/airise/file?id=" + c.cover.id)}');background-size:cover;background-position:center"` : ""}><span class="thumb__n">${c.trainer ? (c.price ? ((ST.owned || []).includes(c.slug) ? "Bought" : "₦" + c.price.toLocaleString("en-NG")) : "Free") : c.partner ? "Partner" : "Course " + c.n}</span>${c.trainer ? "" : `<span class="thumb__model">${c.model}</span>`}</div>
           <span class="pill ${c.partner ? "pill--navy" : ""}" style="align-self:flex-start">${tag}</span>
           <h3>${esc(c.title)}</h3>
           <div class="ccard__meta"><span>${p === 100 ? "Completed" : p === 0 ? "Not started" : p + "% complete"}</span><span>${doneCount(c)}/${lessonCount(c)} lessons</span></div>
@@ -542,8 +542,27 @@
         <button class="btn btn--gold" style="justify-self:start">Submit answers</button></form>`;
     }
 
+    // A paid course this learner hasn't bought: show the outline and a buy box instead of the lessons.
+    function buyBox() {
+      const price = "₦" + (c.price || 0).toLocaleString("en-NG");
+      return `<div style="display:grid;gap:8px;justify-items:center;text-align:center;padding:8px">
+        <b style="font-size:26px">${price}</b>
+        ${c.online ? `<button class="btn btn--gold" type="button" data-buy>${ic("check")} Buy this course</button>` : `<p class="note" style="margin:0">Online payment opens soon.</p>`}
+        <small style="opacity:.8">One payment, yours to keep. ${lessons.length} lessons by ${esc(c.trainer)}; certificate when you finish.</small></div>`;
+    }
     function renderLesson() {
       const l = lessons[cur];
+      if (c.locked) {
+        $("[data-stage]").innerHTML = buyBox();
+        $("[data-l-kind]").textContent = "Paid course";
+        $("[data-l-title]").textContent = l.t;
+        $("[data-l-body]").innerHTML = `This is a paid course. Buy it to open the lessons, files and quiz.`;
+        $("[data-complete]").style.display = "none";
+        $("[data-prev]").disabled = cur === 0;
+        $("[data-next]").disabled = cur === lessons.length - 1;
+        renderList();
+        return;
+      }
       $("[data-stage]").innerHTML = stageFor(l);
       $("[data-l-kind]").textContent = l.kind === "quiz" ? "Assessment" : l.kind === "practice" ? "Practice" : "Lesson";
       $("[data-l-title]").textContent = l.t;
@@ -581,6 +600,8 @@
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".lesson[data-i]");
       if (b) go(Number(b.dataset.i));
+      if (e.target.closest("[data-buy]"))
+        RH.payOnline({ purpose: "airise_course", id: Number(String(c.slug).slice(1)) });
     });
     $("[data-prev]").addEventListener("click", () => cur > 0 && go(cur - 1));
     $("[data-next]").addEventListener("click", () => cur < lessons.length - 1 && go(cur + 1));

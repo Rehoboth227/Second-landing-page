@@ -19,7 +19,7 @@
  */
 declare(strict_types=1);
 
-const FLW_PURPOSES = ['aipay_order', 'aipay_fee', 'aimove_topup', 'aimove_fare', 'greenfed_order', 'airise_recruit'];
+const FLW_PURPOSES = ['aipay_order', 'aipay_fee', 'aimove_topup', 'aimove_fare', 'greenfed_order', 'airise_recruit', 'airise_course'];
 // Flutterwave bank codes for the bank names the apps offer (and common spellings).
 const FLW_BANK_CODES = [
     'access' => '044', 'access bank' => '044', 'fidelity' => '070', 'fidelity bank' => '070', 'first bank' => '011', 'first bank of nigeria' => '011',
@@ -31,6 +31,11 @@ const FLW_BANK_CODES = [
     'keystone' => '082', 'keystone bank' => '082', 'unity bank' => '215', 'jaiz bank' => '301', 'globus bank' => '103',
     'heritage bank' => '030', 'vfd' => '090110', 'vfd microfinance bank' => '090110',
 ];
+
+// Banks people can choose in forms (each maps to a code above).
+const FLW_BANK_NAMES = ['access bank' => 1, 'fidelity bank' => 1, 'first bank' => 1, 'fcmb' => 1, 'gtbank' => 1, 'kuda' => 1, 'moniepoint' => 1,
+    'opay' => 1, 'palmpay' => 1, 'polaris bank' => 1, 'providus bank' => 1, 'stanbic ibtc' => 1, 'sterling bank' => 1, 'uba' => 1, 'union bank' => 1,
+    'wema bank' => 1, 'zenith bank' => 1, 'ecobank' => 1, 'keystone bank' => 1, 'unity bank' => 1, 'jaiz bank' => 1, 'globus bank' => 1];
 
 function flw_cfg(): ?array
 {
@@ -213,7 +218,7 @@ function flw_link_greenfed(): string
 }
 
 /** Tells the seller (or GreenFed's administrators) once a day why online payments can't reach their bank account. */
-function flw_sub_failed(string $owner, int $sellerId = 0): void
+function flw_sub_failed(string $owner, int $sellerId = 0, int $trainerId = 0): void
 {
     $why = (string) ($GLOBALS['flw_sub_why'] ?? '');
     $key = 'fail:' . (flw_cfg()['test'] ? 'test:' : '') . $owner;
@@ -223,7 +228,10 @@ function flw_sub_failed(string $owner, int $sellerId = 0): void
         [$key, mb_substr($why, 0, 120), now_utc()]);
     error_log("Flutterwave: no subaccount for $owner: $why");
     $msg = "AiPay can't send online payments to your bank account yet: $why Until it's fixed, buyers pay you by bank transfer.";
-    if ($sellerId) {
+    if ($trainerId) {
+        $t = "AiRise can't pay your course sales into your bank account yet: $why Learners can't buy your paid courses until it's fixed.";
+        air_note($trainerId, 'Fix your payout account', $t . ' Update it in the trainer studio → Payouts.', 'trainer.html', true);
+    } elseif ($sellerId) {
         aipay_note($sellerId, $msg, 'pay');
         aipay_mail($sellerId, 'Set up online payments for your AiPay store', $msg . "\n\nOpen AiPay → Settings → Store profile: " . site_url('products/aipay.html'));
     } else {
@@ -269,6 +277,22 @@ function flw_target(string $purpose, int $id, array $u): array
             if (!$j || !in_array($j['status'], ['awaiting_payment', 'payment_sent'], true)) fail(409, 'state', 'This delivery is already paid.');
             return ['base' => (int) $j['total'], 'title' => 'AiMove delivery fare', 'sub' => null, 'commission' => 0,
                 'back' => $j['source'] === 'aipay' ? 'products/aipay.html#/orders' : 'products/greenfed.html#/orders/' . (int) $j['source_id']];
+        case 'airise_course':
+            $c = air_course_row($id);
+            if (!$c || $c['status'] !== 'published' || air_course_price($c) < 1) fail(404, 'not_found', 'This course is not for sale.');
+            if ((int) $c['trainer_id'] === $uid) fail(409, 'state', 'This is your own course.');
+            if (air_owns($uid, $id)) fail(409, 'already', 'You already have this course.');
+            $price = air_course_price($c);
+            $a = air_payout_account((int) $c['trainer_id']);
+            $tr = row('SELECT email, phone, full_name FROM users WHERE id = ?', [(int) $c['trainer_id']]);
+            $sub = $a ? flw_subaccount('airise:' . (int) $c['trainer_id'], $a['bank_name'], $a['account_number'], $tr['full_name'] . ' (AiRise trainer)', (string) $tr['email'], (string) ($tr['phone'] ?? '')) : null;
+            if (!$sub) {
+                if ($a) flw_sub_failed('airise:' . (int) $c['trainer_id'], 0, (int) $c['trainer_id']);
+                fail(409, 'not_online', "This course can't be bought online right now. We've let the trainer know.");
+            }
+            $share = (int) floor($price * air_share_pct() / 100);
+            return ['base' => $price, 'title' => 'AiRise course: ' . $c['title'], 'sub' => $sub, 'commission' => $price - $share, 'exact_sub' => $share,
+                'back' => 'products/airise/learn.html?course=t' . $id];
         case 'airise_recruit':
             if (!row("SELECT 1 FROM memberships WHERE user_id = ? AND product = 'airise' AND role = 'employer' AND status = 'approved'", [$uid])) {
                 fail(403, 'forbidden', 'Only approved AiRise employers can buy a recruiting pack.');
@@ -315,6 +339,10 @@ function r_pay_start(): never
     if ($t['sub']) {
         // What Rehohub keeps from the split: the commission, plus Flutterwave's fee if it is taken from our share.
         $main = $t['commission'] + ($c['fee_from'] === 'main' ? $p['fee'] : 0);
+        if (isset($t['exact_sub'])) {
+            // The trainer gets exactly their share of the price; Rehohub's part covers the rest of the fee.
+            $main = $p['total'] - $t['exact_sub'] - ($c['fee_from'] === 'subaccount' ? $p['fee'] : 0);
+        }
         if ($main >= $p['total']) fail(409, 'state', 'This amount is too small to pay online. Please pay by bank transfer.');
     }
     $ref = 'RH-' . strtoupper(bin2hex(random_bytes(8)));
@@ -439,6 +467,14 @@ function flw_fulfil(array $p, string $method): ?callable
             }
             $paid = amp_pay_from_wallet($j);
             return $paid ? fn () => amp_try_dispatch((int) $j['id']) : null;
+        case 'airise_course':
+            $c = air_course_row($id);
+            if (!$c) return null;
+            $share = (int) floor((int) $p['base'] * air_share_pct() / 100);
+            q('INSERT IGNORE INTO airise_purchases (course_id, learner_id, price, trainer_share, payment_ref) VALUES (?, ?, ?, ?, ?)', [$id, $uid, (int) $p['base'], $share, $p['tx_ref']]);
+            air_note($uid, 'Course unlocked', "\"{$c['title']}\" is yours. Start learning whenever you like.", 'learn.html?course=t' . $id);
+            air_note((int) $c['trainer_id'], 'New sale', "A learner bought \"{$c['title']}\". NGN " . number_format($share) . ' is paid into your bank account by Flutterwave.', 'trainer.html', true);
+            return null;
         case 'airise_recruit':
             $c = air_pack_cfg();
             q("INSERT INTO airise_packs (employer_id, contacts, amount, status, method, payment_ref, paid_at) VALUES (?, ?, ?, 'paid', 'online', ?, ?)",
@@ -468,13 +504,13 @@ function r_pay_return(): never
     $go = function (string $path, string $st) {
         [$page, $hash] = array_pad(explode('#', $path, 2), 2, '');
         header('Content-Type: text/html; charset=utf-8');
-        header('Location: ' . site_url($page) . '?pay=' . $st . ($hash !== '' ? '#' . $hash : ''), true, 302);
+        header('Location: ' . site_url($page) . (str_contains($page, '?') ? '&' : '?') . 'pay=' . $st . ($hash !== '' ? '#' . $hash : ''), true, 302);
         exit;
     };
     if (!$p) $go('index.html', 'unknown');
     $back = [
         'aipay_order' => 'products/aipay.html#/orders', 'aipay_fee' => 'products/aipay.html#/welcome', 'aimove_topup' => 'products/aimove.html#/wallet',
-        'airise_recruit' => 'products/airise/talent.html',
+        'airise_recruit' => 'products/airise/talent.html', 'airise_course' => 'products/airise/learn.html?course=t' . (int) $p['ref_id'],
         'greenfed_order' => 'products/greenfed.html#/orders/' . (int) $p['ref_id'],
     ][$p['purpose']] ?? null;
     if ($p['purpose'] === 'aimove_fare') {

@@ -23,6 +23,7 @@ require __DIR__ . '/lib/airise.php';
 require __DIR__ . '/lib/airise_hub.php';
 require __DIR__ . '/lib/flutterwave.php';
 require __DIR__ . '/lib/airise_recruit.php';
+require __DIR__ . '/lib/airise_paid.php';
 
 $log = flw_cron(in_array('payouts', $argv, true));
 echo gmdate('Y-m-d H:i') . " UTC\n" . ($log ? implode("\n", $log) : 'Nothing to do.') . "\n";

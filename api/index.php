@@ -23,6 +23,7 @@ require __DIR__ . '/lib/app_docs.php';
 require __DIR__ . '/lib/social.php';
 require __DIR__ . '/lib/flutterwave.php';
 require __DIR__ . '/lib/airise_recruit.php';
+require __DIR__ . '/lib/airise_paid.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -180,6 +181,8 @@ $routes = [
     'GET airise/talent' => 'r_air_talent',
     'GET airise/talent/one' => 'r_air_talent_one',
     'GET airise/recruit' => 'r_air_recruit',
+    'GET airise/payout' => 'r_air_payout',
+    'POST airise/payout' => 'r_air_payout_save',
     'POST airise/recruit' => 'r_air_recruit_act',
     'POST admin/airise/pack' => 'r_air_admin_pack',
     'GET admin/airise/docs' => 'r_air_admin_docs',

@@ -38,6 +38,7 @@
     $$(".panel").forEach((p) => (p.hidden = p.id !== id));
     $$(".side__link[data-tab-link]").forEach((a) => a.toggleAttribute("aria-current", a.dataset.tabLink === id));
     if (id === "courses") renderCourses();
+    if (id === "payouts") loadPayouts();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   tabs.forEach((t) => t.addEventListener("click", () => show(t.dataset.tab)));
@@ -66,7 +67,7 @@
           const d = c.data;
           const editable = c.status === "draft" || c.status === "changes";
           return `<tr>
-        <td><div class="who"><span class="avatar ${c.status === "published" ? "" : "avatar--soft"}">${esc(c.title.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.title)}</b><small>${esc(d.track)} · ${d.modules.length} modules · ${c.lessons} lessons</small>${c.status === "changes" && c.note ? `<small style="color:var(--red)">AiRise: ${esc(c.note)}</small>` : ""}</div></div></td>
+        <td><div class="who"><span class="avatar ${c.status === "published" ? "" : "avatar--soft"}">${esc(c.title.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.title)}</b><small>${esc(d.track)} · ${d.modules.length} modules · ${c.lessons} lessons · ${d.price > 0 ? "₦" + Number(d.price).toLocaleString("en-NG") : "Free"}</small>${c.status === "changes" && c.note ? `<small style="color:var(--red)">AiRise: ${esc(c.note)}</small>` : ""}</div></div></td>
         <td>${(d.skills.length ? d.skills : ["Not mapped"])
           .slice(0, 2)
           .map((x) => `<span class="pill pill--navy">${esc(x)}</span>`)
@@ -359,6 +360,7 @@
       })),
       scenario: form.scenario.value.trim(),
       pass: form.pass.value,
+      price: form.pricing.value === "paid" ? Number(form.price.value) || 0 : 0,
     };
   }
   function fill(d) {
@@ -367,6 +369,9 @@
       (k) => d[k] !== undefined && (form[k].value = d[k]),
     );
     $$('[name="skills"]', form).forEach((c) => (c.checked = d.skills.includes(c.value)));
+    form.pricing.value = d.price > 0 ? "paid" : "free";
+    form.price.value = d.price > 0 ? d.price : "";
+    syncPrice();
     const cz = $("[data-cover]");
     const pv = $("img.preview", cz);
     if (pv) pv.remove();
@@ -392,6 +397,74 @@
   }
   let editing = null;
 
+  // ---------------------------------------------------------------- price and payouts
+  let SHARE = 85;
+  function syncPrice() {
+    const paid = form.pricing.value === "paid";
+    $("[data-price-box]").hidden = !paid;
+    $("[data-price-note]").textContent = paid
+      ? `Learners pay once to open the course. You receive ${SHARE}% of the price, paid into your payout account (Payouts tab) by Flutterwave.`
+      : "Free courses are open to every learner.";
+  }
+  form.addEventListener("change", (e) => e.target.name === "pricing" && syncPrice());
+  const naira = (n) => "₦" + Math.round(n).toLocaleString("en-NG");
+  async function loadPayouts() {
+    let r;
+    try {
+      r = await api("airise/payout");
+    } catch (e) {
+      $("[data-payout-intro]").textContent = e.message;
+      return;
+    }
+    SHARE = r.share;
+    const pf = $("#payoutF");
+    $("[data-banks]").innerHTML =
+      `<option value="">Choose…</option>` + r.banks.map((b) => `<option>${esc(b)}</option>`).join("");
+    if (r.account) {
+      pf.bank_name.value = r.account.bank_name;
+      pf.account_number.value = r.account.account_number;
+      pf.account_name.value = r.account.account_name;
+    }
+    $("[data-payout-intro]").innerHTML =
+      `When a learner buys one of your paid courses, <b>${r.share}% of the price</b> is paid into this account by Flutterwave, usually the next working day. ` +
+      (r.account
+        ? r.linked
+          ? `<b>Linked</b>${r.verified_name ? ` (${esc(r.verified_name)})` : ""}.`
+          : r.online
+            ? `<b>Not linked yet</b>: save it again, or check the details.`
+            : `Saved.`
+        : `Add it before you send a paid course for review.`);
+    $("[data-sales]").innerHTML = r.sales.length
+      ? `<p style="margin:0 0 10px"><b>${r.sales.length} sale${r.sales.length === 1 ? "" : "s"}</b> · you have earned <b>${naira(r.earned)}</b></p><div class="table"><table><thead><tr><th>Course</th><th>Learner</th><th>Price</th><th>Your ${r.share}%</th><th>Date</th></tr></thead><tbody>${r.sales
+          .map(
+            (s) =>
+              `<tr><td>${esc(s.course)}</td><td>${esc(s.learner)}</td><td>${naira(s.price)}</td><td><b>${naira(s.share)}</b></td><td>${esc(String(s.at).slice(0, 10))}</td></tr>`,
+          )
+          .join("")}</tbody></table></div>`
+      : `<p class="note" style="margin:0">No sales yet. Make a course paid on the Upload a course tab.</p>`;
+  }
+  $("#payoutF").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const btn = $("button[type=submit]", f);
+    btn.disabled = true;
+    const m = $("[data-payout-msg]");
+    try {
+      const r = await api("airise/payout", {
+        bank_name: f.bank_name.value,
+        account_number: f.account_number.value.trim(),
+        account_name: f.account_name.value.trim(),
+      });
+      m.hidden = false;
+      m.textContent = r.message;
+      await loadPayouts();
+    } catch (er) {
+      m.hidden = false;
+      m.textContent = er.message;
+    }
+    btn.disabled = false;
+  });
+
   function renderSummary() {
     const d = collect();
     const lessons = d.modules.reduce((a, m) => a + m.lessons.filter((l) => l.title).length, 0);
@@ -406,6 +479,12 @@
       ["Lesson time", `${Math.round((mins / 60) * 10) / 10} hours (estimate: ${d.hours || "?"} hours)`],
       ["Quiz", `${d.questions.length} multiple-choice questions${d.scenario ? " · scenario task" : ""}`],
       ["Pass mark", `${d.pass}%`],
+      [
+        "Price",
+        d.price > 0
+          ? `₦${d.price.toLocaleString("en-NG")} · you receive ${SHARE}% (₦${Math.floor((d.price * SHARE) / 100).toLocaleString("en-NG")}) per sale`
+          : "Free",
+      ],
     ]
       .map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`)
       .join("");
@@ -439,6 +518,7 @@
     const pv = $("[data-cover] img.preview");
     if (pv) pv.remove();
     $("[data-cover-files]").innerHTML = "";
+    syncPrice();
     step(0);
   }
   $("[data-save-draft]").addEventListener("click", () => {

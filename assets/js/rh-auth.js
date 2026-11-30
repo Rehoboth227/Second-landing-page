@@ -371,7 +371,9 @@
     n.textContent = msg[1];
     document.body.appendChild(n);
     setTimeout(() => n.remove(), 8000);
-    history.replaceState(null, "", location.pathname + location.hash);
+    const q = new URLSearchParams(location.search);
+    q.delete("pay"); // keep the rest (e.g. ?course=… on the course player)
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", payNotice);
   else payNotice();

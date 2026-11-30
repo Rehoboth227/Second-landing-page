@@ -718,6 +718,29 @@ No database change. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js
   plan: 4 people, 4 weeks"); everything in between follows. The old "per person per week" price is no longer used.
 - Plans already ordered keep the price they were ordered at.
 
+## Updating a site that is already live: paid AiRise courses (30 November 2026, 22:27 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-012-paid-courses.sql` (safe to run again).
+2. Upload `api/lib/airise_paid.php`, `api/lib/airise.php`, `api/lib/flutterwave.php`, `api/index.php`, `api/cron.php`,
+   `assets/js/airise-app.js`, `assets/js/airise-trainer.js`, `assets/js/rh-auth.js`, `assets/js/account.js`,
+   `products/airise/trainer.html`, `terms.html` and `privacy.html`.
+
+**How it works**
+
+- When uploading a course, trainers choose **Free** or **Paid** and, for paid, type the price (NGN 500 to
+  NGN 2,000,000). The review summary shows what they receive per sale.
+- In the trainer studio, a new **Payouts** tab is where trainers add the bank account they're paid into. It is
+  linked to Flutterwave straight away (a subaccount), and a paid course can't be sent for review until it is.
+- Learners see the price on the course card ("Free", "₦15,000" or "Bought"). A paid course they haven't bought
+  shows its outline and a **Buy this course** button; lessons, files, progress and the quiz stay closed until they
+  pay online. The trainer and administrators can always open it.
+- **Each sale pays the trainer exactly 85% of the price** straight into their bank account (Flutterwave settles it,
+  usually the next working day). Rehohub keeps the rest, out of which it pays the share of the processing fee the
+  buyer doesn't. Trainers see every sale and their earnings in the Payouts tab.
+- Administrators see each course's price when reviewing it. To change the share, add
+  `'trainer_share_percent' => 85,` to the `'airise'` section of the settings file.
+- AiRise's own series courses stay free.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your
@@ -753,6 +776,7 @@ the new phrase. Save. (Tip: for the test, you can lower `'recruit_pack_price'` i
 | 5   | AiMove: top up NGN 500 online; pay an AiMove delivery fare online.                                                 | Wallet goes up by NGN 500; the delivery is paid and a rider is sent.                                                                                                                   |
 | 6   | GreenFed: save the real GreenFed bank details (GreenFed → Prices and bank), then pay a small order online.         | The save says "Online GreenFed payments go to this account"; the money settles to GreenFed's account.                                                                                  |
 | 7   | AiRise: a staff employer buys a recruiting pack online (with the lowered test price) and contacts a staff learner. | "10 candidates left", then 9; the learner gets the email.                                                                                                                              |
+| 7b  | A staff trainer adds a payout account (Payouts tab), publishes a NGN 500 paid course; a staff learner buys it.     | The course opens for the learner; the trainer's 85% (NGN 425) arrives in their account the next working day.                                                                           |
 | 8   | A staff rider with earnings: run the daily job (or wait for 5 pm).                                                 | The money arrives in the rider's bank; their earnings go to zero; AiMove → Money shows it paid.                                                                                        |
 | 9   | Refund one of the test payments in Flutterwave (Transactions → the payment → Refund).                              | You've practised refunds (each costs $3.50).                                                                                                                                           |
 | 10  | Flutterwave → Settings → Webhooks → logs.                                                                          | Every webhook got a 200 reply.                                                                                                                                                         |

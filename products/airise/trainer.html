@@ -164,6 +164,11 @@
               >
             </li>
             <li>
+              <a class="side__link" href="#payouts" data-tab-link="payouts"
+                ><svg class="i" aria-hidden="true"><use href="#i-award" /></svg><span>Payouts</span></a
+              >
+            </li>
+            <li>
               <a class="side__link" href="#guidelines" data-tab-link="guidelines"
                 ><svg class="i" aria-hidden="true"><use href="#i-check-circle" /></svg><span>Guidelines</span></a
               >
@@ -268,6 +273,7 @@
         <div class="tabs" role="tablist" aria-label="Trainer studio" style="margin-top: 22px">
           <button role="tab" type="button" aria-selected="true" data-tab="courses">My courses</button>
           <button role="tab" type="button" aria-selected="false" data-tab="create">Upload a course</button>
+          <button role="tab" type="button" aria-selected="false" data-tab="payouts">Payouts</button>
           <button role="tab" type="button" aria-selected="false" data-tab="guidelines">Guidelines</button>
         </div>
 
@@ -363,6 +369,30 @@
                 >
                 <div class="chips" data-skills style="margin-top: 6px"></div>
                 <small class="err">Choose at least one skill.</small>
+              </fieldset>
+              <fieldset class="field">
+                <legend>Price</legend>
+                <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: center">
+                  <label style="display: flex; gap: 6px; align-items: center"
+                    ><input type="radio" name="pricing" value="free" checked /> Free</label
+                  >
+                  <label style="display: flex; gap: 6px; align-items: center"
+                    ><input type="radio" name="pricing" value="paid" /> Paid</label
+                  >
+                  <label style="display: flex; gap: 6px; align-items: center" data-price-box hidden
+                    >₦
+                    <input
+                      type="number"
+                      name="price"
+                      min="500"
+                      max="2000000"
+                      step="100"
+                      placeholder="e.g. 15000"
+                      style="width: 140px"
+                      aria-label="Price in naira"
+                  /></label>
+                </div>
+                <small data-price-note>Free courses are open to every learner.</small>
               </fieldset>
               <div class="grid2">
                 <label class="field"
@@ -471,6 +501,32 @@
             course is published, signed-in AiRise learners can open them. Videos, audio, PDF, slides and Word documents
             are accepted.
           </p>
+        </section>
+
+        <section class="panel sec" id="payouts" role="tabpanel" aria-label="Payouts" hidden>
+          <div class="form card" style="display: grid; gap: 14px">
+            <h2>Where your course sales are paid</h2>
+            <p data-payout-intro>Loading…</p>
+            <form id="payoutF" class="grid2" novalidate>
+              <label class="field"
+                ><span>Bank</span
+                ><select name="bank_name" data-banks required></select
+              ></label>
+              <label class="field"
+                ><span>Account number</span
+                ><input type="text" name="account_number" inputmode="numeric" maxlength="10" required
+              /></label>
+              <label class="field"
+                ><span>Name on the account</span><input type="text" name="account_name" maxlength="120" required
+              /></label>
+              <div class="field" style="align-self: end">
+                <button class="btn btn--gold" type="submit">Save payout account</button>
+              </div>
+            </form>
+            <p class="note" data-payout-msg hidden></p>
+          </div>
+          <div class="sec__head" style="margin-top: 26px"><h2>Sales</h2></div>
+          <div data-sales class="card" style="padding: 16px"></div>
         </section>
 
         <section class="panel sec" id="guidelines" role="tabpanel" aria-label="Guidelines" hidden>
