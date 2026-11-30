@@ -289,15 +289,16 @@ function r_air_jobs(): never
     $items = [];
     foreach (q("SELECT * FROM airise_opportunities WHERE employer_id = ? AND status <> 'removed' ORDER BY id DESC", [$uid])->fetchAll() as $o) {
         $x = air_opp_out($o);
-        $x['applicants'] = array_map(function ($a) {
+        $x['applicants'] = array_map(function ($a) use ($uid) {
             $p = air_profile((int) $a['user_id']);
-            return ['id' => (int) $a['id'], 'learner' => (int) $a['user_id'], 'name' => $a['full_name'], 'email' => $a['email'], 'note' => (string) $a['note'],
+            $known = air_contacted($uid, (int) $a['user_id']); // email shown once shortlisted or contacted
+            return ['id' => (int) $a['id'], 'learner' => (int) $a['user_id'], 'name' => $a['full_name'], 'email' => $known ? $a['email'] : null, 'contacted' => $known, 'note' => (string) $a['note'],
                 'status' => $a['status'], 'at' => $a['created_at'], 'course' => $p['course'], 'institution' => $p['institution'],
                 'career' => AIR_CAREERS[$p['career']][0] ?? '', 'visible' => $p['visible'], 'score' => air_score((int) $a['user_id'], $p)['total']];
         }, q('SELECT a.*, u.full_name, u.email FROM airise_applications a JOIN users u ON u.id = a.user_id WHERE a.opportunity_id = ? ORDER BY a.id', [(int) $o['id']])->fetchAll());
         $items[] = $x;
     }
-    ok(['items' => $items, 'company' => $d['company_name'] ?? '', 'kinds' => AIR_OPP_KINDS, 'modes' => AIR_OPP_MODES,
+    ok(['items' => $items, 'recruit' => air_recruit_state($uid), 'company' => $d['company_name'] ?? '', 'kinds' => AIR_OPP_KINDS, 'modes' => AIR_OPP_MODES,
         'careers' => array_map(fn ($k, $c) => ['key' => $k, 'label' => $c[0]], array_keys(AIR_CAREERS), AIR_CAREERS)]);
 }
 
@@ -344,6 +345,7 @@ function r_air_jobs_act(): never
         if (!$a) fail(404, 'not_found', 'Applicant not found.');
         $st = str_in('status', 12);
         if (!in_array($st, ['shortlisted', 'declined'], true)) fail(422, 'invalid', 'Unknown status.');
+        if ($st === 'shortlisted') air_use_contact($uid, (int) $a['user_id'], 'shortlist'); // recruiting uses a place in the pack
         q('UPDATE airise_applications SET status = ? WHERE id = ?', [$st, (int) $a['id']]);
         air_note((int) $a['user_id'], $st === 'shortlisted' ? "Shortlisted: {$a['title']}" : "Update on {$a['title']}",
             $st === 'shortlisted' ? "{$a['company']} shortlisted you for {$a['title']}. They will contact you by email." : "{$a['company']} has decided not to go ahead with your application for {$a['title']}. Keep building your portfolio.",

@@ -19,7 +19,7 @@
  */
 declare(strict_types=1);
 
-const FLW_PURPOSES = ['aipay_order', 'aipay_fee', 'aimove_topup', 'aimove_fare', 'greenfed_order'];
+const FLW_PURPOSES = ['aipay_order', 'aipay_fee', 'aimove_topup', 'aimove_fare', 'greenfed_order', 'airise_recruit'];
 // Flutterwave bank codes for the bank names the apps offer (and common spellings).
 const FLW_BANK_CODES = [
     'access' => '044', 'access bank' => '044', 'fidelity' => '070', 'fidelity bank' => '070', 'first bank' => '011', 'first bank of nigeria' => '011',
@@ -172,6 +172,46 @@ function flw_subaccount(string $owner, string $bankName, string $acct, string $b
     return $id;
 }
 
+/**
+ * Links a seller's bank account to Flutterwave as soon as they are approved or save their bank details, so any
+ * problem shows up straight away instead of when a buyer is waiting. Returns a line for the seller, or ''.
+ * Never stops the save: a Flutterwave problem is only reported.
+ */
+function flw_link_seller(int $uid): string
+{
+    if (!flw_on()) return '';
+    try {
+        $s = row("SELECT s.*, u.email, u.phone FROM aipay_stores s JOIN users u ON u.id = s.user_id
+                  JOIN memberships m ON m.user_id = s.user_id AND m.product = 'aipay' AND m.role = 'merchant' AND m.status = 'approved' WHERE s.user_id = ?", [$uid]);
+        if (!$s) return '';
+        if (flw_subaccount('aipay:' . $uid, (string) $s['bank_name'], (string) $s['account_number'], (string) $s['business_name'], (string) $s['email'], (string) ($s['phone'] ?? ''))) {
+            return ' Online payments go straight to your bank account.';
+        }
+        $why = (string) ($GLOBALS['flw_sub_why'] ?? '');
+        flw_sub_failed('aipay:' . $uid, $uid);
+        return " Online payments can't reach your bank account yet: $why";
+    } catch (Throwable $e) {
+        error_log('Flutterwave: linking seller ' . $uid . ': ' . $e->getMessage());
+        return '';
+    }
+}
+
+/** GreenFed's bank account, linked when an administrator saves it. Returns a line for the administrator, or ''. */
+function flw_link_greenfed(): string
+{
+    if (!flw_on()) return '';
+    try {
+        $b = gf_settings()['bank'];
+        if (flw_subaccount('greenfed', $b['bank_name'], $b['account_number'], 'GreenFed', (string) (config()['admin_notify_email'] ?? 'info@rehohub.com'), '')) {
+            return ' Online GreenFed payments go to this account.';
+        }
+        return " Flutterwave couldn't link this account: " . ($GLOBALS['flw_sub_why'] ?? '') . ' Online GreenFed payments go to Rehohub until it is fixed.';
+    } catch (Throwable $e) {
+        error_log('Flutterwave: linking GreenFed: ' . $e->getMessage());
+        return '';
+    }
+}
+
 /** Tells the seller (or GreenFed's administrators) once a day why online payments can't reach their bank account. */
 function flw_sub_failed(string $owner, int $sellerId = 0): void
 {
@@ -182,7 +222,7 @@ function flw_sub_failed(string $owner, int $sellerId = 0): void
     q("REPLACE INTO flw_subaccounts (owner, subaccount_id, bank_code, account_number, account_name, created_at) VALUES (?, '', '', '', ?, ?)",
         [$key, mb_substr($why, 0, 120), now_utc()]);
     error_log("Flutterwave: no subaccount for $owner: $why");
-    $msg = "A buyer tried to pay you online, but AiPay can't send online payments to your bank account yet: $why Until it's fixed, buyers pay you by bank transfer.";
+    $msg = "AiPay can't send online payments to your bank account yet: $why Until it's fixed, buyers pay you by bank transfer.";
     if ($sellerId) {
         aipay_note($sellerId, $msg, 'pay');
         aipay_mail($sellerId, 'Set up online payments for your AiPay store', $msg . "\n\nOpen AiPay → Settings → Store profile: " . site_url('products/aipay.html'));
@@ -229,6 +269,12 @@ function flw_target(string $purpose, int $id, array $u): array
             if (!$j || !in_array($j['status'], ['awaiting_payment', 'payment_sent'], true)) fail(409, 'state', 'This delivery is already paid.');
             return ['base' => (int) $j['total'], 'title' => 'AiMove delivery fare', 'sub' => null, 'commission' => 0,
                 'back' => $j['source'] === 'aipay' ? 'products/aipay.html#/orders' : 'products/greenfed.html#/orders/' . (int) $j['source_id']];
+        case 'airise_recruit':
+            if (!row("SELECT 1 FROM memberships WHERE user_id = ? AND product = 'airise' AND role = 'employer' AND status = 'approved'", [$uid])) {
+                fail(403, 'forbidden', 'Only approved AiRise employers can buy a recruiting pack.');
+            }
+            $c = air_pack_cfg();
+            return ['base' => $c['price'], 'title' => "AiRise recruiting pack ({$c['size']} candidates)", 'sub' => null, 'commission' => 0, 'back' => 'products/airise/talent.html'];
         case 'greenfed_order':
             $o = row('SELECT * FROM gf_orders WHERE id = ? AND user_id = ?', [$id, $uid]);
             if (!$o || !in_array($o['status'], ['AWAITING_PAYMENT', 'PAYMENT_SENT'], true)) fail(409, 'state', 'This order is not waiting for payment.');
@@ -393,6 +439,12 @@ function flw_fulfil(array $p, string $method): ?callable
             }
             $paid = amp_pay_from_wallet($j);
             return $paid ? fn () => amp_try_dispatch((int) $j['id']) : null;
+        case 'airise_recruit':
+            $c = air_pack_cfg();
+            q("INSERT INTO airise_packs (employer_id, contacts, amount, status, method, payment_ref, paid_at) VALUES (?, ?, ?, 'paid', 'online', ?, ?)",
+                [$uid, $c['size'], (int) $p['base'], $p['tx_ref'], now_utc()]);
+            air_note($uid, 'Recruiting pack ready', "You can now open full profiles and contact {$c['size']} candidates.", 'talent.html');
+            return null;
         case 'greenfed_order':
             $o = row('SELECT * FROM gf_orders WHERE id = ? FOR UPDATE', [$id]);
             if (!$o || !in_array($o['status'], ['AWAITING_PAYMENT', 'PAYMENT_SENT'], true)) {
@@ -422,6 +474,7 @@ function r_pay_return(): never
     if (!$p) $go('index.html', 'unknown');
     $back = [
         'aipay_order' => 'products/aipay.html#/orders', 'aipay_fee' => 'products/aipay.html#/welcome', 'aimove_topup' => 'products/aimove.html#/wallet',
+        'airise_recruit' => 'products/airise/talent.html',
         'greenfed_order' => 'products/greenfed.html#/orders/' . (int) $p['ref_id'],
     ][$p['purpose']] ?? null;
     if ($p['purpose'] === 'aimove_fare') {

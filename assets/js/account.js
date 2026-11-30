@@ -1360,7 +1360,7 @@
       }
     });
     // Payments to confirm: AiMove top-ups and payouts, GreenFed payments, in one list.
-    const PAY_PRODUCTS = ["aimove", "greenfed"];
+    const PAY_PRODUCTS = ["aimove", "greenfed", "airise"];
     $$("[data-pay]").forEach((x) => (x.hidden = !products.some((p) => PAY_PRODUCTS.includes(p))));
     const payMsg = (m, bad) =>
       ($("[data-pay-msg]").innerHTML = m ? `<div class="note ${bad ? "note--bad" : ""}">${esc(m)}</div>` : "");
@@ -1396,7 +1396,9 @@
       if (yes) {
         const q =
           b.dataset.kind === "payout"
-            ? `Have you sent ${naira(b.dataset.amt)} to the rider's bank?`
+            ? /Flutterwave/.test(b.textContent)
+              ? `Send ${naira(b.dataset.amt)} to the rider's bank through Flutterwave now?`
+              : `Have you sent ${naira(b.dataset.amt)} to the rider's bank?`
             : `Is ${naira(b.dataset.amt)} in the bank account? Only confirm once you have seen it.`;
         if (!confirm(q)) return;
       } else if (p === "greenfed") {
@@ -1411,10 +1413,15 @@
                 method: "POST",
                 body: { id: b.dataset.id, decision: yes ? "confirm" : "reject" },
               })
-            : await RH.call("greenfed/admin", {
-                method: "POST",
-                body: { action: yes ? "confirm_payment" : "reject_payment", id: b.dataset.id, note },
-              });
+            : p === "airise"
+              ? await RH.call("admin/airise/pack", {
+                  method: "POST",
+                  body: { id: +b.dataset.id, decision: yes ? "confirm" : "reject" },
+                })
+              : await RH.call("greenfed/admin", {
+                  method: "POST",
+                  body: { action: yes ? "confirm_payment" : "reject_payment", id: b.dataset.id, note },
+                });
         payMsg(r.message || "Saved.");
         loadPayments();
       } catch (er) {

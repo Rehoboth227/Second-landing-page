@@ -445,7 +445,8 @@ function r_air_file(): never
     }
     if ($f && !$allowed && in_array('employer', $roles, true)) {
         $allowed = (bool) row("SELECT 1 FROM airise_docs d JOIN airise_profiles p ON p.user_id = d.user_id AND p.visible = 1
-                               WHERE d.file_id = ? AND d.status <> 'rejected'", [(int) $f['id']]);
+                               WHERE d.file_id = ? AND d.status <> 'rejected'", [(int) $f['id']])
+            && air_can_view((int) $u['id'], $roles, (int) $f['owner_id']); // full profiles need a recruiting pack
     }
     if (!$allowed) fail(404, 'not_found', 'File not found.');
     up_send(air_cfg()['dir'], $f, isset($_GET['download']));
@@ -681,12 +682,15 @@ function r_air_talent(): never
 
 function r_air_talent_one(): never
 {
-    air_require('employer', 'admin');
+    [$me, $roles] = air_require('employer', 'admin');
+    $emp = (int) $me['id'];
+    if (!air_can_view($emp, $roles, (int) ($_GET['id'] ?? 0))) air_pay_needed();
     $r = row("SELECT p.user_id, u.full_name, u.email FROM airise_profiles p JOIN users u ON u.id = p.user_id AND u.status IN ('active', 'warning')
               WHERE p.user_id = ? AND p.visible = 1", [(int) ($_GET['id'] ?? 0)]);
     if (!$r) fail(404, 'not_found', 'This portfolio is not available.');
     $uid = (int) $r['user_id'];
-    ok(['learner' => air_talent_card($r) + ['email' => $r['email'], 'about' => air_profile($uid)['about'], 'docs' => air_docs($uid, true),
+    $known = in_array('admin', $roles, true) || air_contacted($emp, $uid); // the email shows once they've been contacted
+    ok(['learner' => air_talent_card($r) + ['email' => $known ? $r['email'] : null, 'contacted' => $known, 'about' => air_profile($uid)['about'], 'docs' => air_docs($uid, true),
         'certList' => array_map(fn ($c) => ['title' => $c['title'], 'number' => $c['number'], 'at' => substr($c['issued_at'], 0, 10)],
             q('SELECT * FROM airise_certs WHERE user_id = ? ORDER BY issued_at', [$uid])->fetchAll())]]);
 }

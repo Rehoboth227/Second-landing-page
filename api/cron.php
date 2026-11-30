@@ -19,7 +19,10 @@ require __DIR__ . '/lib/aipay.php';
 require __DIR__ . '/lib/aimove.php';
 require __DIR__ . '/lib/greenfed.php';
 require __DIR__ . '/lib/aimove_partner.php';
+require __DIR__ . '/lib/airise.php';
+require __DIR__ . '/lib/airise_hub.php';
 require __DIR__ . '/lib/flutterwave.php';
+require __DIR__ . '/lib/airise_recruit.php';
 
 $log = flw_cron(in_array('payouts', $argv, true));
 echo gmdate('Y-m-d H:i') . " UTC\n" . ($log ? implode("\n", $log) : 'Nothing to do.') . "\n";

@@ -22,6 +22,7 @@ require __DIR__ . '/lib/aimove_partner.php';
 require __DIR__ . '/lib/app_docs.php';
 require __DIR__ . '/lib/social.php';
 require __DIR__ . '/lib/flutterwave.php';
+require __DIR__ . '/lib/airise_recruit.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -178,6 +179,9 @@ $routes = [
     'POST airise/portfolio/doc' => 'r_air_portfolio_doc',
     'GET airise/talent' => 'r_air_talent',
     'GET airise/talent/one' => 'r_air_talent_one',
+    'GET airise/recruit' => 'r_air_recruit',
+    'POST airise/recruit' => 'r_air_recruit_act',
+    'POST admin/airise/pack' => 'r_air_admin_pack',
     'GET admin/airise/docs' => 'r_air_admin_docs',
     'POST admin/airise/doc' => 'r_air_admin_doc',
     // AiMove (api/lib/aimove.php)
@@ -714,6 +718,9 @@ function r_admin_decide(): never
     $missing = $decision === 'approve' ? app_doc_summary($m)['missing'] : [];
     audit($aid, 'membership_' . $decision, (int) $m['user_id'], ['membership' => (int) $m['id'], 'product' => $m['product'], 'role' => $m['role'], 'note' => $note]
         + ($missing ? ['approved_without' => $missing] : []));
+    if ($decision === 'approve' && $m['product'] === 'aipay' && $m['role'] === 'merchant') {
+        flw_link_seller((int) $m['user_id']); // the seller's bank account is linked to Flutterwave now, not at the first sale
+    }
     $what = (PRODUCTS[$m['product']]['name'] ?? 'Rehohub') . ' ' . strtolower(ROLE_NAMES[$m['role']]);
     $msg = [
         'approve' => "Good news: your $what account has been approved. Sign in to get started: " . site_url('account/login.html'),

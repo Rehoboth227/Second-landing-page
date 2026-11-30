@@ -193,6 +193,76 @@
   if (page === "talent") {
     const f = $("#tl-f");
     let careersFilled = false;
+    // Recruiting packs: search is free; full profiles and contacting candidates need a pack.
+    let REC = null;
+    let CUR = null; // the profile open in the dialog
+    const naira = (n) => "₦" + Math.round(n).toLocaleString("en-NG");
+    async function loadRecruit() {
+      const bar = $("[data-recruit]");
+      try {
+        REC = await api("airise/recruit");
+      } catch (e) {
+        REC = null; // administrators see everything without a pack
+        bar.hidden = true;
+        return;
+      }
+      bar.hidden = false;
+      const buy = `<div style="display:flex;gap:8px;flex-wrap:wrap">${REC.online ? `<button class="btn btn--gold btn--sm" type="button" data-pack="online">Pay ${naira(REC.price)} online</button>` : ""}<button class="btn btn--ghost btn--sm" type="button" data-pack="transfer">Pay by bank transfer</button></div>`;
+      bar.innerHTML =
+        REC.left > 0
+          ? `<b>Recruiting pack: ${REC.left} candidate${REC.left === 1 ? "" : "s"} left</b><p style="margin:0;color:var(--soft)">Open any full profile, and contact up to ${REC.left} more candidate${REC.left === 1 ? "" : "s"} (an email through AiRise, or shortlisting an applicant). Contacting someone again is free.</p>${REC.left <= 2 ? buy : ""}`
+          : REC.pending
+            ? `<b>We're confirming your payment</b><p style="margin:0;color:var(--soft)">Your recruiting pack starts as soon as we see your transfer, usually within a few hours.</p>`
+            : `<b>Search and check certificates for free</b><p style="margin:0;color:var(--soft)">To open full profiles (documents, about, certificates) and contact candidates, get a recruiting pack: <b>${naira(REC.price)} for ${REC.size} candidates</b>.${REC.used ? ` You have contacted ${REC.used} so far.` : ""}</p>${buy}`;
+    }
+    function packModal() {
+      const dlg = $("#pf-dlg");
+      dlg.innerHTML = `<div style="padding:24px;display:grid;gap:12px">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:start"><h2 id="dlg-t" style="margin:0">Recruiting pack</h2><button class="x-btn" type="button" data-close aria-label="Close">✕</button></div>
+        <p style="margin:0">${naira(REC.price)} for ${REC.size} candidates: open full profiles and contact the people you want to hire.</p>
+        ${REC.online ? `<button class="btn btn--gold" type="button" data-pack="online">Pay ${naira(REC.price)} online (card, transfer or USSD)</button><p class="note" style="margin:0;text-align:center">or pay by bank transfer:</p>` : ""}
+        <dl style="margin:0;display:grid;gap:4px"><div><dt style="display:inline;color:var(--soft)">Bank: </dt><dd style="display:inline;margin:0"><b>${esc(REC.collect.bank_name)}</b></dd></div><div><dt style="display:inline;color:var(--soft)">Account name: </dt><dd style="display:inline;margin:0"><b>${esc(REC.collect.account_name)}</b></dd></div><div><dt style="display:inline;color:var(--soft)">Account number: </dt><dd style="display:inline;margin:0"><b>${esc(REC.collect.account_number)}</b></dd></div><div><dt style="display:inline;color:var(--soft)">Amount: </dt><dd style="display:inline;margin:0"><b>${naira(REC.price)}</b></dd></div></dl>
+        <form id="packF" style="display:grid;gap:10px" novalidate><label class="field" style="margin:0"><span>Name on the account you paid from</span><input name="sender" maxlength="120" required></label><label class="field" style="margin:0"><span>Your bank</span><input name="bank" maxlength="80" placeholder="e.g. GTBank, Zenith Bank" required></label><button class="btn btn--ghost" type="submit">I've sent the money</button></form></div>`;
+      if (!dlg.open) dlg.showModal();
+    }
+    function contactForm(x) {
+      const box = $("[data-contact]");
+      box.innerHTML = `<form id="ctF" style="display:grid;gap:8px" novalidate><label class="field" style="margin:0"><span>Message to ${esc(x.name.split(" ")[0])}</span><textarea name="message" rows="4" maxlength="2000" placeholder="The role, where and how to reply. They reply to your email address.">Hello ${esc(x.name.split(" ")[0])}, we saw your AiRise portfolio and would like to talk to you about a role at our company. Please reply to this email.</textarea></label>
+        <small style="color:var(--soft)">This uses 1 of your ${REC ? REC.left : ""} candidates. Their email address is shown once it's sent.</small>
+        <div style="display:flex;gap:8px"><button class="btn btn--gold btn--sm" type="submit">Send</button><button class="btn btn--ghost btn--sm" type="button" data-ctx>Cancel</button></div></form>`;
+      $("#ctF").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = $("button[type=submit]", e.target);
+        btn.disabled = true;
+        try {
+          const r = await api("airise/recruit", { action: "contact", learner: x.id, message: e.target.message.value });
+          box.innerHTML = `<p style="margin:0">${esc(r.message)} <a class="btn btn--ghost btn--sm" href="mailto:${esc(r.email)}">${ic("mail")} ${esc(r.email)}</a></p>`;
+          await loadRecruit();
+        } catch (er) {
+          btn.disabled = false;
+          if (er.code === "payment_required") return packModal();
+          toast(er.message);
+        }
+      });
+      $("[data-ctx]").onclick = () => (box.innerHTML = contactBtn(x));
+    }
+    const contactBtn = (x) =>
+      x.contacted && x.email
+        ? `<a class="btn btn--gold btn--sm" href="mailto:${esc(x.email)}">${ic("mail")} Email ${esc(x.name.split(" ")[0])} (${esc(x.email)})</a>`
+        : `<button class="btn btn--gold btn--sm" type="button" data-contact-go>${ic("mail")} Contact ${esc(x.name.split(" ")[0])}</button>`;
+    document.addEventListener("submit", async (e) => {
+      if (e.target.id !== "packF") return;
+      e.preventDefault();
+      const f2 = e.target;
+      try {
+        const r = await api("airise/recruit", { action: "transfer", sender: f2.sender.value, bank: f2.bank.value });
+        $("#pf-dlg").close();
+        toast(r.message);
+        await loadRecruit();
+      } catch (er) {
+        toast(er.message);
+      }
+    });
     async function search() {
       const qs = new URLSearchParams({ career: f.career.value, q: f.q.value.trim() });
       const body = $("[data-talent]");
@@ -227,7 +297,14 @@
     async function open(id) {
       const dlg = $("#pf-dlg");
       try {
-        const x = (await api("airise/talent/one?id=" + id)).learner;
+        let x;
+        try {
+          x = (await api("airise/talent/one?id=" + id)).learner;
+        } catch (er) {
+          if (er.code === "payment_required" && REC) return packModal();
+          throw er;
+        }
+        CUR = x;
         const folders = x.folders
           .map((fo) => {
             const list = x.docs.filter((d) => d.folder === fo.key);
@@ -245,7 +322,7 @@
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:start"><div><h2 id="dlg-t" style="margin:0">${esc(x.name)}</h2><p style="margin:4px 0 0;color:var(--soft)">${esc([x.course, x.institution, x.level].filter(Boolean).join(" · "))}</p></div><button class="x-btn" type="button" data-close aria-label="Close">✕</button></div>
           <p style="margin:0"><b>${esc(x.careerLabel || "No career path chosen")}</b> · score <b>${Math.round(x.score)}</b>/100${x.grade ? " · " + esc(x.grade) : ""}${x.cgpa !== null ? ` · CGPA ${x.cgpa}/${x.scale}` : ""}</p>
           ${x.about ? `<p style="margin:0">${esc(x.about)}</p>` : ""}
-          <p style="margin:0"><a class="btn btn--gold btn--sm" href="mailto:${esc(x.email)}">${ic("mail")} Email ${esc(x.name.split(" ")[0])}</a></p>
+          <div data-contact>${REC || x.email ? contactBtn(x) : ""}</div>
           <div style="display:grid;gap:8px">${x.parts.map(([l, v, m, h]) => `<div><div style="display:flex;justify-content:space-between;font-size:14px"><b>${esc(l)}</b><span>${v}/${m}</span></div>${bar(v, m)}<small style="color:var(--soft);font-size:12px">${esc(h)}</small></div>`).join("")}</div>
           <h3 style="margin:14px 0 6px;font-size:15px">AiRise certificates</h3>${
             x.certList.length
@@ -272,8 +349,13 @@
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-open]");
       if (b) open(+b.dataset.open);
+      const pk = e.target.closest("[data-pack]");
+      if (pk && pk.dataset.pack === "online") RH.payOnline({ purpose: "airise_recruit" });
+      else if (pk) packModal();
+      if (e.target.closest("[data-contact-go]") && CUR) contactForm(CUR);
       if (e.target.closest("[data-close]") || e.target.id === "pf-dlg") $("#pf-dlg").close();
     });
+    loadRecruit();
     search();
   }
 })();

@@ -35,11 +35,26 @@ function gf_settings(): array
         $out[$r['k']] = $r['v'];
     }
     return [
-        'plan_price' => (int) ($out['plan_price'] ?? 25000), 'nutritionist_rate' => (int) ($out['nutritionist_rate'] ?? 0),
+        // Meal plans: plan_min for 1 person for 1 week, plan_max for 4 people for 4 weeks; sizes in between scale with
+        // the number of person-weeks (see gf_plan_price).
+        'plan_min' => (int) ($out['plan_min'] ?? 5000), 'plan_max' => (int) ($out['plan_max'] ?? 10000),
+        'nutritionist_rate' => (int) ($out['nutritionist_rate'] ?? 0),
         'bank' => ['bank_name' => $out['bank_name'] ?? '', 'account_name' => $out['account_name'] ?? '', 'account_number' => $out['account_number'] ?? ''],
         // Where AiMove riders collect groceries.
         'hub' => ['address' => $out['hub_address'] ?? '', 'state' => $out['hub_state'] ?? 'Lagos', 'phone' => $out['hub_phone'] ?? ''],
     ];
+}
+
+const GF_PLAN_MAX_PEOPLE = 4;
+const GF_PLAN_WEEKS = [1, 2, 4];
+
+/** Meal plan price: from plan_min (1 person, 1 week) to plan_max (4 people, 4 weeks), by person-weeks, to the nearest NGN 100. */
+function gf_plan_price(int $people, int $weeks, ?array $set = null): int
+{
+    $set = $set ?? gf_settings();
+    $units = max(1, min(GF_PLAN_MAX_PEOPLE * 4, $people * $weeks));
+    $price = $set['plan_min'] + ($units - 1) * ($set['plan_max'] - $set['plan_min']) / (GF_PLAN_MAX_PEOPLE * 4 - 1);
+    return (int) (round($price / 100) * 100);
 }
 
 /** GreenFed sides this account may use: user (customer), employee, admin. Plus the employee type. */
@@ -449,8 +464,9 @@ function r_gf_order(): never
         $weeks = (int) ($in['weeks'] ?? 1);
         if (!$mem) fail(422, 'invalid', 'Choose who the plan is for.');
         if (!$meals) fail(422, 'invalid', 'Choose at least one meal.');
-        if (!in_array($weeks, [1, 2, 4], true)) $weeks = 1;
-        $total = count($mem) * $weeks * $set['plan_price'];
+        if (count($mem) > GF_PLAN_MAX_PEOPLE) fail(422, 'invalid', 'A meal plan covers up to ' . GF_PLAN_MAX_PEOPLE . ' people. Make a second plan for the others.');
+        if (!in_array($weeks, GF_PLAN_WEEKS, true)) $weeks = 1;
+        $total = gf_plan_price(count($mem), $weeks, $set);
         q("INSERT INTO gf_orders (user_id, kind, name, members, persons, weeks, meals, allergies, info, total) VALUES (?, 'plan', ?, ?, ?, ?, ?, ?, ?, ?)", [
             $uid, str_in('name', 80) ?: 'My plan', json_encode(array_map(fn ($m) => ['id' => (int) $m['id'], 'name' => $m['name']], $mem)), count($mem), $weeks,
             implode(',', $meals), implode(',', gf_list($in['allergies'] ?? [], GF_ALLERGENS)) ?: null, str_in('info', 600) ?: null, $total,
@@ -721,12 +737,16 @@ function r_gf_admin(): never
             break;
         case 'settings':
             $vals = [];
-            foreach (['plan_price', 'nutritionist_rate'] as $k) {
+            foreach (['plan_min', 'plan_max', 'nutritionist_rate'] as $k) {
                 if (isset($in[$k])) {
                     $n = (int) $in[$k];
                     if ($n < 0 || $n > 10000000) fail(422, 'invalid', 'Enter a sensible naira amount.');
                     $vals[$k] = (string) $n;
                 }
+            }
+            $cur = gf_settings();
+            if ((int) ($vals['plan_min'] ?? $cur['plan_min']) > (int) ($vals['plan_max'] ?? $cur['plan_max'])) {
+                fail(422, 'invalid', 'The price for 4 people for 4 weeks must be at least the price for 1 person for 1 week.');
             }
             foreach (['bank_name' => 80, 'account_name' => 120, 'hub_address' => 200, 'hub_state' => 30, 'hub_phone' => 30] as $k => $max) {
                 if (isset($in[$k])) $vals[$k] = str_in($k, $max);
@@ -740,6 +760,7 @@ function r_gf_admin(): never
                 q('REPLACE INTO gf_settings (k, v) VALUES (?, ?)', [$k, $v]);
             }
             audit($aid, 'greenfed_settings', null, $vals);
+            if (array_intersect(['bank_name', 'account_number'], array_keys($vals))) $msg = 'Saved.' . flw_link_greenfed();
             break;
         case 'item':
             $slug = preg_replace('/[^a-z0-9]/', '', strtolower(str_in('slug', 30))) ?: preg_replace('/[^a-z0-9]/', '', strtolower(str_in('name', 30)));

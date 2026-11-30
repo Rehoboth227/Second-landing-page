@@ -390,7 +390,7 @@ delivery and sees it in AiMove too.
   by itself.
 - If an order is cancelled before dispatch, a paid fare goes back to the buyer's AiMove wallet.
 
-## Updating a site that is already live: AiPay influencers, AiMove logo, AiRise pages (November 2026)
+## Updating a site that is already live: AiPay influencers, AiMove logo, AiRise pages (29 November 2026, 20:52 WAT)
 
 Run this **after** migrations 001 to 007.
 
@@ -425,7 +425,7 @@ Run this **after** migrations 001 to 007.
 trainer studio, so they are information only. Trainers apply with **Apply to teach on AiRise** (it opens
 sign-up with the trainer role). The AiRise app itself is unchanged at `products/airise.html`.
 
-## Updating a site that is already live: application documents, Google and Facebook sign-in, terms and privacy (November 2026)
+## Updating a site that is already live: application documents, Google and Facebook sign-in, terms and privacy (29 November 2026, 23:24 WAT; migration fix 30 November, 01:01)
 
 Run this **after** migrations 001 to 008.
 
@@ -520,13 +520,7 @@ If you only want one of them, leave the other's values empty.
 - Suspended, banned or deactivated accounts can't get in this way either. Sign-ins are in the Activity log
   with the provider's name.
 
-> ### ▶ START HERE: 30 November 2026
->
-> Your live site has everything above this line (up to application documents, Google/Facebook sign-in and the
-> terms and privacy pages, plus the settings-file fix). Apply the sections below **in order**: first GreenFed
-> staff and AiMove operations, then online payments with Flutterwave.
-
-## Updating a site that is already live: GreenFed staff and AiMove operations (30 November 2026)
+## Updating a site that is already live: GreenFed staff and AiMove operations (30 November 2026, 02:00 WAT)
 
 No database change: upload the new files (`api/lib/core.php`, `api/lib/greenfed.php`, `assets/js/greenfed-app.js`,
 `assets/js/aimove-app.js`, `assets/js/account.js`).
@@ -558,7 +552,7 @@ To give someone operations access, a super administrator goes to **Admin console
 (or signs in), and from then on signs in at the normal Rehohub sign-in page (or **Sign in** in the AiMove app);
 AiMove opens straight on Operations. Super administrators also land in Operations.
 
-## Updating a site that is already live: online payments with Flutterwave (30 November 2026)
+## Updating a site that is already live: online payments with Flutterwave (30 November 2026, 16:55 WAT)
 
 Run this **after** migrations 001 to 009.
 
@@ -660,6 +654,111 @@ can be run from a browser.
 **Website checklist from the agreement (clause 6.1.17)**: privacy policy, refund / return / cancellation policy,
 delivery policy, service descriptions, contact phone and email, a one-business-day response promise and a card
 security statement. These are now in `terms.html` (sections 7–10) and `privacy.html`; have a lawyer read them.
+
+> ### ▶ START HERE: 30 November 2026, 21:30 (WAT)
+>
+> Your live site has everything above this line, up to online payments with Flutterwave in **test** mode.
+> Apply the two sections below, then follow **"Going live with Flutterwave"**.
+
+## Updating a site that is already live: Flutterwave test mode and seller subaccounts (30 November 2026, 21:30 WAT)
+
+No database change. Upload `api/lib/flutterwave.php`, `api/lib/aipay.php`, `api/lib/greenfed.php` and `api/index.php`.
+
+- **Test mode** (`FLWSECK_TEST-...` keys): Flutterwave's test mode only accepts its own test bank accounts, so every
+  store is linked to Flutterwave's test account (Access Bank 0690000031). This fixes "This store can only be paid by
+  bank transfer for now" while testing. With live keys each seller's real bank account is used.
+- **When subaccounts are created** (each is a seller's or GreenFed's own bank account at Flutterwave, so their share
+  is settled straight to them):
+  - **AiPay sellers:** as soon as an administrator approves the store, and again whenever the seller saves different
+    bank details in their store profile. If Flutterwave refuses the account, the seller sees why straight away (and by
+    email, at most once a day). If the first try failed for any reason, it is tried again at the next online
+    payment.
+  - **GreenFed:** when an administrator saves GreenFed's bank details (GreenFed → Prices and bank); the message says
+    whether it worked. Until then, online GreenFed payments go to Rehohub's account.
+  - **Everything else** (AiPay review fee, AiMove top-ups and fares, AiRise recruiting packs) has no subaccount: it is
+    paid to Rehohub's main Flutterwave account and settled to the bank account set in your Flutterwave dashboard.
+  - You can see them all in the Flutterwave dashboard under **Subaccounts**.
+
+## Updating a site that is already live: AiRise recruiting packs for employers (30 November 2026, 21:30 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-011-airise-recruiting.sql` (safe to run again).
+2. Upload `api/lib/airise_recruit.php`, `api/lib/airise.php`, `api/lib/airise_hub.php`, `api/lib/admin_payments.php`,
+   `api/lib/flutterwave.php`, `api/index.php`, `api/cron.php`, `assets/js/airise-portfolio.js`,
+   `assets/js/airise-hub.js`, `assets/js/account.js` and `products/airise/talent.html`.
+
+**How it works for employers**
+
+- **Free:** search learners (summary cards with score, course and folder counts), check certificate numbers, post
+  opportunities, and see who applied.
+- **Paid: a recruiting pack, NGN 50,000 for 10 candidates.** With a pack, employers can open any full profile
+  (documents, about, certificates) while they have candidates left. **Each new candidate they contact uses one place**:
+  sending a message through AiRise (the learner is emailed and can reply to the employer) or shortlisting an
+  applicant. Contacting the same person again is free. A learner's email address is only shown after they've been
+  contacted, so employers can't skip the charge.
+- Packs are paid **online** (Flutterwave) or **by bank transfer to Rehohub**; transfers appear in **Admin console →
+  Payments to confirm** for an AiRise or super administrator to confirm.
+- To change the price or size, add to the `'airise'` section of the settings file:
+  `'recruit_pack_price' => 50000, 'recruit_pack_size' => 10,`
+
+## Updating a site that is already live: GreenFed meal plan prices (30 November 2026, 21:40 WAT)
+
+No database change. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js`.
+
+- A meal plan now costs **NGN 5,000 for 1 person for 1 week** up to **NGN 10,000 for 4 people for 4 weeks** (the most:
+  a plan covers up to 4 people). Sizes in between scale with the number of person-weeks, rounded to NGN 100:
+
+| People \ weeks | 1 week    | 2 weeks   | 4 weeks    |
+| -------------- | --------- | --------- | ---------- |
+| 1 person       | NGN 5,000 | NGN 5,300 | NGN 6,000  |
+| 2 people       | NGN 5,300 | NGN 6,000 | NGN 7,300  |
+| 3 people       | NGN 5,700 | NGN 6,700 | NGN 8,700  |
+| 4 people       | NGN 6,000 | NGN 7,300 | NGN 10,000 |
+
+- Administrators change the two end prices in **GreenFed → Prices and bank** ("Meal plan: 1 person, 1 week" and "Meal
+  plan: 4 people, 4 weeks"); everything in between follows. The old "per person per week" price is no longer used.
+- Plans already ordered keep the price they were ordered at.
+
+## Going live with Flutterwave (the staff-only live test)
+
+Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your
+own staff before the public uses it.
+
+**1. Switch Flutterwave to live (dashboard, top switch "Live mode")**
+
+1. **Settings → API keys:** copy the **live** secret key (it starts `FLWSECK-`, without `TEST`).
+2. **Settings → Webhooks** (the live settings are separate from the test ones): URL
+   `https://www.rehohub.com/api/pay/webhook`, a **new** secret hash (make up a long random phrase), and tick
+   successful charges and transfers.
+3. **Settings → Whitelisted IP addresses:** add your server's IP address (cPanel home page → Shared IP Address).
+4. **Settlement:** check the bank account Rehohub's money settles into, and keep some money in your Flutterwave
+   balance for rider payouts.
+5. Make sure **transfers (payouts)** are enabled on your live account.
+
+**2. Put the live keys in your settings file**
+
+In `rehohub-config.php`, in the `'flutterwave'` section, replace `secret_key` with the live key and `webhook_hash` with
+the new phrase. Save. (Tip: for the test, you can lower `'recruit_pack_price'` in the `'airise'` section to, say,
+`200`, then put it back.)
+
+**3. Check the cron jobs** (cPanel → Cron Jobs): the hourly `api/cron.php` and the daily `api/cron.php payouts`.
+
+**4. The staff test (small real amounts, staff accounts only)**
+
+| #   | Test                                                                                                               | What should happen                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A staff member opens an AiPay store with **their own real bank account**; an admin approves it.                    | No warning to the seller; the store appears in Flutterwave → **Subaccounts**.                                                                                                          |
+| 2   | Another staff member buys a NGN 200–500 product with **Pay online** (card).                                        | "Payment received", the order is "processing", the seller is told. In Flutterwave → Transactions you see the split. **Next business day** the seller's share arrives in their account. |
+| 3   | Open that payment in Flutterwave and check whose share the fee came from.                                          | If it came from the **seller's** share, add `'split_fee_from' => 'subaccount',` to the settings so sellers aren't charged twice.                                                       |
+| 4   | Pay with **bank transfer** and with **USSD** on Flutterwave's page (small amounts).                                | Both confirm automatically (transfer can take a few minutes; the hourly job catches it if the page was closed).                                                                        |
+| 5   | AiMove: top up NGN 500 online; pay an AiMove delivery fare online.                                                 | Wallet goes up by NGN 500; the delivery is paid and a rider is sent.                                                                                                                   |
+| 6   | GreenFed: save the real GreenFed bank details (GreenFed → Prices and bank), then pay a small order online.         | The save says "Online GreenFed payments go to this account"; the money settles to GreenFed's account.                                                                                  |
+| 7   | AiRise: a staff employer buys a recruiting pack online (with the lowered test price) and contacts a staff learner. | "10 candidates left", then 9; the learner gets the email.                                                                                                                              |
+| 8   | A staff rider with earnings: run the daily job (or wait for 5 pm).                                                 | The money arrives in the rider's bank; their earnings go to zero; AiMove → Money shows it paid.                                                                                        |
+| 9   | Refund one of the test payments in Flutterwave (Transactions → the payment → Refund).                              | You've practised refunds (each costs $3.50).                                                                                                                                           |
+| 10  | Flutterwave → Settings → Webhooks → logs.                                                                          | Every webhook got a 200 reply.                                                                                                                                                         |
+
+**5. Go live:** once Flutterwave has approved the marketplace and wallet (your pre-approval email) and you're happy with
+the test, sign Flutterwave's **Go-Live** document, restore any test prices, and announce Pay online to customers.
 
 ## Invitations and approvals
 

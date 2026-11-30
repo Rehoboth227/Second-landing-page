@@ -368,7 +368,9 @@
     let R = null;
     async function load() {
       R = await api("airise/jobs");
-      box().innerHTML = `${card(`<h2 style="margin:0" data-form-title>Post an opportunity</h2>${jobForm()}`)}
+      const rc = R.recruit || { left: 0 };
+      box().innerHTML = `${card(`<p style="margin:0"><b>Recruiting pack: ${rc.left} candidate${rc.left === 1 ? "" : "s"} left.</b> Posting opportunities and seeing who applied is free; shortlisting an applicant (which shares their email with you) uses one place. ${rc.left ? "" : `<a class="btn btn--gold btn--sm" href="talent.html">Get a recruiting pack (₦${(rc.price || 50000).toLocaleString("en-NG")} for ${rc.size || 10} candidates)</a>`}</p>`)}
+        ${card(`<h2 style="margin:0" data-form-title>Post an opportunity</h2>${jobForm()}`)}
         ${sec(
           "Your opportunities",
           R.items.length
@@ -380,7 +382,7 @@
                     o.applicants
                       .map(
                         (a) =>
-                          `<div class="file" style="flex-wrap:wrap">${ic("users")}<span><b>${esc(a.name)}</b> · score ${Math.round(a.score)}/100<br><small>${esc([a.course, a.institution, a.career].filter(Boolean).join(" · "))} · <a href="mailto:${esc(a.email)}">${esc(a.email)}</a>${a.note ? "<br>“" + esc(a.note) + "”" : ""}</small></span><em style="display:flex;gap:6px;flex-wrap:wrap">${a.visible ? `<a class="btn btn--ghost btn--sm" href="talent.html#learner=${a.learner}">Portfolio</a>` : ""}${a.status === "sent" ? `<button class="btn btn--gold btn--sm" type="button" data-appl="shortlisted" data-id="${a.id}">Shortlist</button><button class="btn btn--ghost btn--sm" type="button" data-appl="declined" data-id="${a.id}">Decline</button>` : `<span class="pill ${a.status === "shortlisted" ? "pill--green" : "pill--grey"}">${a.status === "shortlisted" ? "Shortlisted" : "Declined"}</span>`}</em></div>`,
+                          `<div class="file" style="flex-wrap:wrap">${ic("users")}<span><b>${esc(a.name)}</b> · score ${Math.round(a.score)}/100<br><small>${esc([a.course, a.institution, a.career].filter(Boolean).join(" · "))} · ${a.email ? `<a href="mailto:${esc(a.email)}">${esc(a.email)}</a>` : "email shown once shortlisted"}${a.note ? "<br>“" + esc(a.note) + "”" : ""}</small></span><em style="display:flex;gap:6px;flex-wrap:wrap">${a.visible ? `<a class="btn btn--ghost btn--sm" href="talent.html#learner=${a.learner}">Portfolio</a>` : ""}${a.status === "sent" ? `<button class="btn btn--gold btn--sm" type="button" data-appl="shortlisted" data-id="${a.id}" data-free="${a.contacted ? 1 : ""}">Shortlist</button><button class="btn btn--ghost btn--sm" type="button" data-appl="declined" data-id="${a.id}">Decline</button>` : `<span class="pill ${a.status === "shortlisted" ? "pill--green" : "pill--grey"}">${a.status === "shortlisted" ? "Shortlisted" : "Declined"}</span>`}</em></div>`,
                       )
                       .join("") || `<p class="note" style="margin:0">No applicants yet.</p>`
                   }</div></details>`),
@@ -442,6 +444,15 @@
           await load();
         });
       const ap = e.target.closest("[data-appl]");
+      if (
+        ap &&
+        ap.dataset.appl === "shortlisted" &&
+        !ap.dataset.free &&
+        !confirm(
+          `Shortlisting uses 1 of your ${(R.recruit || {}).left || 0} recruiting places and shares the applicant's email with you. Continue?`,
+        )
+      )
+        return;
       if (ap)
         busy(ap, async () => {
           toast(

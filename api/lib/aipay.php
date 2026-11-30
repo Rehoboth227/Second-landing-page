@@ -598,7 +598,7 @@ function r_aipay_store_save(): never
     q('INSERT INTO aipay_stores (user_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ") ON DUPLICATE KEY UPDATE $set",
         array_merge([$uid], $vals));
     audit($uid, 'aipay_store_saved', $uid);
-    ok(['message' => 'Saved.']);
+    ok(['message' => 'Saved.' . flw_link_seller($uid)]);
 }
 
 function r_aipay_store_fee(): never

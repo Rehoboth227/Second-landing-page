@@ -122,8 +122,15 @@
       return { meal: m, dish: pick[1], items: pick[3] };
     });
   }
-  const PRICE_PP_WEEK = () => (S.settings && S.settings.plan_price) || 0; // naira, set by administrators
-  const planPrice = (persons, weeks) => persons * weeks * PRICE_PP_WEEK();
+  // Meal plans: plan_min for 1 person for 1 week up to plan_max for 4 people for 4 weeks, by person-weeks
+  // (the server works out the real price the same way).
+  const PLAN_MAX_PEOPLE = 4;
+  const planPrice = (persons, weeks) => {
+    const lo = (S.settings && S.settings.plan_min) || 0,
+      hi = (S.settings && S.settings.plan_max) || 0;
+    const units = Math.max(1, Math.min(16, persons * weeks));
+    return Math.round((lo + ((units - 1) * (hi - lo)) / 15) / 100) * 100;
+  };
   // Starting points for a new plan. Your nutritionist still tailors every plan to your household.
   const POPULAR = [
     {
@@ -212,7 +219,7 @@
   // ------------------------------------------------------------ state (a cache of the server)
   const blank = () => ({
     session: null,
-    settings: { plan_price: 0, nutritionist_rate: 0, bank: {}, slots: [] },
+    settings: { plan_min: 0, plan_max: 0, nutritionist_rate: 0, bank: {}, slots: [] },
     user: {
       name: "",
       email: "",
@@ -607,7 +614,7 @@
       <h2 class="h" style="margin:8px 0 0;color:var(--mute)">START FROM A PLAN</h2>
       <div class="popular">${POPULAR.map((p) => `<a class="pop" href="#/plans/popular/${p.key}"><b>${p.name}</b><em>${p.meals.length} Meals</em><small>${p.allergies.length ? "No " + p.allergies.join(", ").toLowerCase() : "No allergies"}</small></a>`).join("")}</div>
       <a class="btn btn--block" href="#/plans/new">Get new plan</a></div>
-    <aside class="stack"><section class="card stack"><h2 class="h" style="margin:0">How it works</h2><ol class="tl"><li class="done"><b>Tell us who it's for</b><small>Members, allergies and meals</small></li><li class="done"><b>Pay by bank transfer</b><small>${money(PRICE_PP_WEEK())} per person per week</small></li><li class="now"><b>A nutritionist picks it up</b><small>You'll see their name</small></li><li><b>Your plan arrives in under 48 hours</b><small>By email and in the app</small></li></ol></section></aside></div>`,
+    <aside class="stack"><section class="card stack"><h2 class="h" style="margin:0">How it works</h2><ol class="tl"><li class="done"><b>Tell us who it's for</b><small>Members, allergies and meals</small></li><li class="done"><b>Pay online or by bank transfer</b><small>From ${money(planPrice(1, 1))} (1 person, 1 week) to ${money(planPrice(4, 4))} (4 people, 4 weeks)</small></li><li class="now"><b>A nutritionist picks it up</b><small>You'll see their name</small></li><li><b>Your plan arrives in under 48 hours</b><small>By email and in the app</small></li></ol></section></aside></div>`,
     };
   };
   V.popular = (q, key) => {
@@ -630,7 +637,7 @@
   V.newPlan = (q) => {
     const from = POPULAR.find((x) => x.key === q.get("from"));
     const d = S.draft || {};
-    const sel = d.members || S.members.map((m) => m.id);
+    const sel = d.members || S.members.slice(0, PLAN_MAX_PEOPLE).map((m) => m.id); // a plan covers up to 4 people
     const meals = d.meals || (from ? from.meals : ["Breakfast", "Lunch", "Dinner"]);
     const memberAl = [...new Set(S.members.filter((m) => sel.includes(m.id)).flatMap((m) => m.allergies))];
     const als = d.allergies || [...new Set([...(from ? from.allergies : []), ...memberAl])];
@@ -656,7 +663,7 @@
     const al = $$("[name=al]:checked", f).length;
     $("[data-plan-sum]").innerHTML =
       `<h2 class="h" style="margin:0">Review</h2><div class="sumbar"><span>${weeks} WEEK PLAN</span><span>${mem} PERSONS</span><span>${al} ALLERGIES</span><span>${meals} MEALS</span></div>
-      <dl class="kv"><div><dt>${mem} × ${weeks} week × ${money(PRICE_PP_WEEK())}</dt><dd>${money(planPrice(mem, weeks))}</dd></div><div class="tot"><dt>Total</dt><dd><b>${money(planPrice(mem, weeks))}</b></dd></div></dl>`;
+      <dl class="kv"><div><dt>${mem} ${mem === 1 ? "person" : "people"} × ${weeks} week${weeks > 1 ? "s" : ""}</dt><dd>${money(planPrice(mem, weeks))}</dd></div><div class="tot"><dt>Total</dt><dd><b>${money(planPrice(mem, weeks))}</b></dd></div></dl>`;
   }
   V.review = () => {
     const d = S.draft;
@@ -1299,7 +1306,7 @@
       title: "Prices and bank",
       html: `<div class="cols"><div class="stack">
       <form class="card stack" data-form="settings" novalidate><h2 class="h" style="margin:0">Prices</h2>
-        <div class="grid2"><label class="field"><span>Meal plan: per person per week (₦)</span><input class="inp" name="plan_price" type="number" min="0" value="${st.plan_price}"></label><label class="field"><span>Nutritionist pay per plan (₦)</span><input class="inp" name="nutritionist_rate" type="number" min="0" value="${st.nutritionist_rate}"></label></div>
+        <div class="grid2"><label class="field"><span>Meal plan: 1 person, 1 week (₦)</span><input class="inp" name="plan_min" type="number" min="0" value="${st.plan_min}"></label><label class="field"><span>Meal plan: 4 people, 4 weeks (₦)</span><input class="inp" name="plan_max" type="number" min="0" value="${st.plan_max}"></label><label class="field"><span>Nutritionist pay per plan (₦)</span><input class="inp" name="nutritionist_rate" type="number" min="0" value="${st.nutritionist_rate}"></label></div>
         <h2 class="h" style="margin:0">Bank account customers pay into</h2>
         <div class="grid2"><label class="field"><span>Bank</span><input class="inp" name="bank_name" value="${esc(b.bank_name)}"></label><label class="field"><span>Account number</span><input class="inp" name="account_number" inputmode="numeric" maxlength="10" value="${esc(b.account_number)}"></label></div>
         <label class="field"><span>Account name</span><input class="inp" name="account_name" value="${esc(b.account_name)}"></label>
@@ -1735,6 +1742,8 @@
       const members = vals(f, "mem"),
         meals = vals(f, "meal");
       if (!members.length) return err(f, "Choose who the plan is for.");
+      if (members.length > PLAN_MAX_PEOPLE)
+        return err(f, `A meal plan covers up to ${PLAN_MAX_PEOPLE} people. Make a second plan for the others.`);
       if (!meals.length) return err(f, "Choose at least one meal.");
       const weeks = +f.weeks.value;
       S.draft = {
@@ -1912,7 +1921,8 @@
       if (!/^\d{10}$/.test(f.account_number.value.trim())) return err(f, "Account numbers have 10 digits.");
       send(f, "greenfed/admin", {
         action: "settings",
-        plan_price: +f.plan_price.value,
+        plan_min: +f.plan_min.value,
+        plan_max: +f.plan_max.value,
         nutritionist_rate: +f.nutritionist_rate.value,
         bank_name: f.bank_name.value.trim(),
         account_name: f.account_name.value.trim(),

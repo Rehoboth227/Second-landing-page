@@ -46,6 +46,17 @@ function r_admin_payments(): never
             ];
         }
     }
+    if (in_array('airise', $products, true)) {
+        foreach (q("SELECT p.*, u.full_name, u.email FROM airise_packs p JOIN users u ON u.id = p.employer_id WHERE p.status = 'pending' ORDER BY p.id LIMIT 300")->fetchAll() as $p) {
+            $out[] = [
+                'product' => 'airise', 'kind' => 'pack', 'id' => (string) $p['id'], 'amount' => (int) $p['amount'],
+                'who' => $p['full_name'], 'email' => $p['email'], 'at' => $p['created_at'], 'own' => (int) $p['employer_id'] === $uid,
+                'what' => "AiRise recruiting pack ({$p['contacts']} candidates)",
+                'detail' => 'Paid from ' . $p['pay_sender'] . ' (' . $p['pay_bank'] . ') into ' . AM_COLLECT['bank_name'] . ' ' . AM_COLLECT['account_number'],
+                'yes' => 'Money received', 'no' => 'Not received',
+            ];
+        }
+    }
     usort($out, fn ($a, $b) => strcmp($a['at'], $b['at']));
     ok(['items' => $out]);
 }
