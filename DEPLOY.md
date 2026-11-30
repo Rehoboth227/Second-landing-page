@@ -430,8 +430,10 @@ sign-up with the trainer role). The AiRise app itself is unchanged at `products/
 Run this **after** migrations 001 to 008.
 
 1. cPanel → **phpMyAdmin** → your Rehohub database → **SQL** tab. Paste everything from
-   `database/migrations-009-documents-and-social.sql` and press **Go**. Run it **once** (if it says "Duplicate
-   column name", it has already been run).
+   `database/migrations-009-documents-and-social.sql` and press **Go**. It is **safe to run again**: it only
+   adds what is missing. The last result is a check row; every value should be **1**. If you see
+   "Something went wrong" when signing in after this update, the migration did not finish: run the whole file
+   again.
 2. Upload the new files as usual, including `api/lib/app_docs.php`, `api/lib/social.php`, `terms.html` and
    `privacy.html` (both in the top folder, next to `index.html`).
 3. **Where documents are kept.** In File Manager, make a folder named `account-files` next to `public_html`
