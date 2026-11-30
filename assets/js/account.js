@@ -1378,7 +1378,8 @@
               (x) =>
                 `<article class="app-item"><div class="app-item__head"><div><b>${naira(x.amount)} · ${esc(x.what)}</b><br><small>${esc(x.who)} (${esc(x.email)}) · ${fmt(x.at)}</small></div><span class="st st--pending">${RH.PRODUCT_NAME[x.product]}</span></div>
                 <p style="margin:6px 0">${esc(x.detail)}</p>
-                ${x.own ? `<p class="mute">This is your own; another administrator must confirm it.</p>` : `<div class="row"><button class="btn btn--sm btn--ok" data-pay-yes data-p="${x.product}" data-id="${esc(x.id)}" data-kind="${esc(x.kind)}" data-amt="${x.amount}">${esc(x.yes)}</button><button class="btn btn--sm btn--bad" data-pay-no data-p="${x.product}" data-id="${esc(x.id)}">${esc(x.no)}</button></div>`}</article>`,
+                ${x.error ? `<div class="note note--bad">${esc(x.error)}</div>` : ""}
+                ${x.busy ? `<p class="mute">${esc(x.busy)}</p>` : x.own ? `<p class="mute">This is your own; another administrator must confirm it.</p>` : `<div class="row"><button class="btn btn--sm btn--ok" data-pay-yes data-p="${x.product}" data-id="${esc(x.id)}" data-kind="${esc(x.kind)}" data-amt="${x.amount}">${esc(x.yes)}</button><button class="btn btn--sm btn--bad" data-pay-no data-p="${x.product}" data-id="${esc(x.id)}">${esc(x.no)}</button></div>`}</article>`,
             )
             .join("") ||
           `<p class="mute">Nothing waiting. New transfers show here as soon as someone says they have paid.</p>`;

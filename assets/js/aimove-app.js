@@ -1001,7 +1001,7 @@
       html: `<div class="cols"><div class="stack">
       <section class="bal"><div class="row row--sb"><small>${esc(S.user.name)} · current balance</small><button class="ibtn" style="background:rgba(255,255,255,.16);border:0;color:#fff;width:36px;height:36px" data-act="hide-bal" aria-label="${S.hideBal ? "Show" : "Hide"} balance">${ic(S.hideBal ? "eye" : "eye-off")}</button></div><strong>${S.hideBal ? "₦ ••••••" : naira(S.wallet, 2)}</strong></section>
       ${escrowCard()}
-      <section class="card stack"><h2 class="h center" style="margin:0">Top up</h2><div class="topup"><button data-act="topup">${ic("bank")}Bank transfer</button><button data-act="topup">${ic("swap")}Transfer</button><button data-act="card-soon">${ic("card")}Card</button></div></section>
+      <section class="card stack"><h2 class="h center" style="margin:0">Top up</h2><div class="topup"><button data-act="topup">${ic("bank")}Bank transfer</button><button data-act="topup">${ic("swap")}Transfer</button><button data-act="card-soon">${ic("card")}${RH.payOn() ? "Pay online" : "Card"}</button></div></section>
       <section class="card"><div class="row row--sb wrap" style="margin-bottom:8px"><h2 class="h" style="margin:0">Transaction history</h2><button class="btn btn--ghost btn--sm" data-act="csv">${ic("download")}Statement</button></div>
         <div class="grid2" style="margin:8px 0"><div class="card card--flat"><small class="mute">Total credits</small><b class="amt" style="display:block">+${naira(credits, 2)}</b></div><div class="card card--flat"><small class="mute">Total debits</small><b class="amt amt--neg" style="display:block">${naira(debits, 2)}</b></div></div>
         <label class="search"><span class="sr-only">Search transactions</span>${ic("search")}<input class="inp" type="search" placeholder="Search title, date or reference" data-act="tx-search"></label>
@@ -1257,14 +1257,18 @@
         t.kind === "topup"
           ? `Paid from ${esc(t.meta.sender || "")} (${esc(t.meta.bank || "")})`
           : `Send to ${esc(t.meta.bank || "")} ${esc(t.meta.acct || "")} · ${esc(t.meta.name || "")}`
-      }</small></div><button class="btn btn--sm" data-act="review" data-id="${esc(t.id)}" data-d="confirm">${label}</button><button class="btn btn--ghost btn--sm" data-act="review" data-id="${esc(t.id)}" data-d="reject">${t.kind === "topup" ? "Not received" : "Return"}</button></li>`;
+      }${t.flw && t.flw.status === "error" ? `<br><span style="color:var(--red,#b91c1c)">Flutterwave could not send it: ${esc(t.flw.note)}</span>` : ""}</small></div>${
+        t.flw && ["sent", "successful"].includes(t.flw.status)
+          ? `<span class="st st--REQUESTED">Sending through Flutterwave…</span>`
+          : `<button class="btn btn--sm" data-act="review" data-id="${esc(t.id)}" data-d="confirm">${t.kind === "payout" && t.auto ? "Send with Flutterwave" : label}</button><button class="btn btn--ghost btn--sm" data-act="review" data-id="${esc(t.id)}" data-d="reject">${t.kind === "topup" ? "Not received" : "Return"}</button>`
+      }</li>`;
     return {
       title: "Top-ups & payouts",
       back: "#/ops",
       html: `<div class="cols"><div class="stack">
       <section class="card stack"><h2 class="h" style="margin:0">Wallet top-ups to confirm</h2><p class="mute" style="margin:0;font-size:13px">Check the ${esc(c.bank_name)} account ${esc(c.account_number)} for each transfer before confirming. Confirming adds the money to the customer's wallet.</p>
         ${tops.length ? `<ul class="list list--wrap">${tops.map((t) => row(t, "Confirm received")).join("")}</ul>` : `<p class="mute">Nothing to confirm.</p>`}</section>
-      <section class="card stack"><h2 class="h" style="margin:0">Rider payouts to send</h2><p class="mute" style="margin:0;font-size:13px">Transfer the amount to the rider's account, then mark it paid. "Return" puts the money back in their earnings.</p>
+      <section class="card stack"><h2 class="h" style="margin:0">Rider payouts to send</h2><p class="mute" style="margin:0;font-size:13px">${RH.payOn() ? `Riders are paid automatically once a day through Flutterwave. Anything listed here is waiting for you: "Send with Flutterwave" pays it now; for banks Flutterwave can't pay, transfer it yourself and mark it paid.` : "Transfer the amount to the rider's account, then mark it paid."} "Return" puts the money back in their earnings.</p>
         ${pays.length ? `<ul class="list list--wrap">${pays.map((t) => row(t, "Mark paid")).join("")}</ul>` : `<p class="mute">No payouts waiting.</p>`}</section></div>
       <aside class="stack"><section class="card stack"><h2 class="h" style="margin:0">How money moves</h2><p class="mute" style="font-size:14px;margin:0">Customers top up by transfer to ${esc(c.account_name)}. Paying for a delivery moves money from their wallet into escrow. When the rider enters the recipient's PIN, ${Math.round(PRICING.CONFIG.riderShare * 100)}% of the delivery fare goes to the rider's earnings and the rest is AiMove's. Riders withdraw their earnings, and you pay them from the same account.</p></section></aside></div>`,
     };
@@ -1273,7 +1277,7 @@
   // ------------------------------------------------------------ modals
   function topup(amt) {
     const c = S.collect;
-    modal(`<h2>Fund your wallet</h2><p class="mute">Transfer from your bank app to the account below, then tell us here.</p>
+    modal(`<h2>Fund your wallet</h2>${RH.payOn() ? `<button type="button" class="btn btn--block" data-act="card-soon" data-amt="${amt ? Math.ceil(amt) : ""}">${ic("card")}Pay online instead (card, transfer or USSD)</button>` : ""}<p class="mute">Transfer from your bank app to the account below, then tell us here.</p>
       <dl class="kv"><div><dt>Bank</dt><dd>${esc(c.bank_name)}</dd></div><div><dt>Account name</dt><dd>${esc(c.account_name)}</dd></div><div><dt>Account number</dt><dd><button class="link" type="button" data-act="copy" data-v="${esc(c.account_number)}">${esc(c.account_number)} ${ic("copy")}</button></dd></div></dl>
       <form class="stack" data-form="topup" novalidate><div class="chips">${[1000, 2000, 5000, 10000, 20000].map((v) => `<button type="button" class="chip" data-act="preset" data-v="${v}">${naira(v)}</button>`).join("")}</div>
       <label class="field"><span>Amount you transferred (₦)</span><input class="inp" name="amt" type="number" min="100" step="1" inputmode="numeric" value="${amt ? Math.ceil(amt) : ""}" required></label>
@@ -1445,7 +1449,11 @@
       render();
     }
     if (a === "topup") topup(+b.dataset.amt || 0);
-    if (a === "card-soon") toast("Card top-ups are coming soon. Please use bank transfer for now.");
+    if (a === "card-soon") {
+      if (RH.payOn())
+        RH.payOnline({ purpose: "aimove_topup", ask: true, title: "Top up your wallet", amount: +b.dataset.amt || 0 });
+      else toast("Card top-ups are coming soon. Please use bank transfer for now.");
+    }
     if (a === "preset") {
       const i = $("[name=amt]", b.closest("form"));
       i.value = b.dataset.v;

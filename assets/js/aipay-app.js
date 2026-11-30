@@ -923,12 +923,15 @@
       modal(`${xBtn}<div class="am-pop"><span class="am-pop__brand">AiMove</span><h2 class="mh" style="margin:6px 0 0">Pay the AiMove fare</h2>
       <p class="hint" style="margin:4px 0 0">Order #${esc(o.code)} · ${ngn(a.total)} for delivery by AiMove. Paid to AiMove, not to the store.</p></div>
       <button class="btn btn--block" type="button" id="amW" ${a.wallet >= a.total ? "" : "disabled"}>Pay from my AiMove wallet (${ngn(a.wallet)})</button>
+      ${RH.payOn() ? `<button class="btn btn--line btn--block" type="button" id="amO">Pay online (card, transfer or USSD)</button>` : ""}
       ${a.wallet >= a.total ? "" : `<p class="hint" style="margin:0">Your AiMove wallet balance is too low. Pay by transfer instead:</p>`}
       <dl class="dl"><div><dt>Bank</dt><dd>${esc(c.bank_name || "")}</dd></div><div><dt>Account name</dt><dd>${esc(c.account_name || "")}</dd></div>
         <div><dt>Account number</dt><dd>${esc(c.account_number || "")}<button class="copy" type="button" id="cpAm" aria-label="Copy account number">${ic("copy")}</button></dd></div><div><dt>Amount</dt><dd>${ngn(a.total)}</dd></div></dl>
       <form class="grid" id="amT" style="gap:12px" novalidate><div class="grid2">${field("sender", "Name on your account", SESSION.user.full_name, 'required autocomplete="name"')}${select("bank", "Your bank", BANKS, "", "Select bank")}</div>
         <button class="btn btn--line btn--block" type="submit">I've sent ${ngn(a.total)} to AiMove</button></form>`);
     $("#cpAm", b).addEventListener("click", () => copy(c.account_number || ""));
+    const ao = $("#amO", b);
+    if (ao) ao.addEventListener("click", () => RH.payOnline({ purpose: "aimove_fare", id: a.id }));
     const done = async (body) => {
       const r = await POST("aimove/partner/pay", { job: a.id, ...body });
       toast(r.message);
@@ -984,10 +987,11 @@
   function paymentMethodModal(o) {
     const box = modal(`${xBtn}<h2 class="mh">Payment Method</h2>
       <p class="hint" style="margin:-8px 0 4px">Choose a payment method to carry out this transaction. Order #${esc(o.code)}: <b>${ngn(o.total)}</b>${o.delivery_fee ? ` (includes ${ngn(o.delivery_fee)} delivery)` : ""}</p>
-      <button type="button" class="opt" id="byCard"><span><b>Card Payment</b><small>Provide your card details to carry out this transaction.</small></span>${ic("chev")}</button>
+      <button type="button" class="opt" id="byCard"><span><b>${RH.payOn() ? "Pay online" : "Card Payment"}</b><small>${RH.payOn() ? "Card, bank transfer or USSD on Flutterwave's secure page. Confirmed instantly." : "Provide your card details to carry out this transaction."}</small></span>${ic("chev")}</button>
       <button type="button" class="opt" id="byTransfer"><span><b>Bank Transfer</b><small>Copy the account details and send the exact amount seen.</small></span>${ic("chev")}</button>`);
     $("#byTransfer", box).addEventListener("click", () => transferModal(o));
     $("#byCard", box).addEventListener("click", () => {
+      if (RH.payOn()) return RH.payOnline({ purpose: "aipay_order", id: o.id });
       const b2 = modal(`${xBtn}${back()}<h2 class="mh">Card Payment</h2>
         <div class="alert alert--wait">Card payments are coming soon. They start when AiPay's payment provider is connected. For now, please pay by bank transfer.</div>
         <button class="btn btn--block" type="button" id="useT">Pay by bank transfer</button>`);
@@ -1345,9 +1349,11 @@
         <p>Pay by bank transfer to Rehohub Ltd. We confirm your payment, then review your store, usually within 2 working days.</p>
       </div>
       <p class="center" style="margin:0">You will be required to pay a sum of<br><b style="font-size:18px;color:var(--blue)">${ngn(ME.fee.amount)}</b></p>
-      ${infoOnly ? `<button class="btn btn--block" type="button" data-close>Got it</button>` : `<button class="btn btn--block" type="button" id="feeGo">Proceed</button>`}`);
+      ${infoOnly ? `<button class="btn btn--block" type="button" data-close>Got it</button>` : RH.payOn() ? `<button class="btn btn--block" type="button" id="feeOnline">Pay online (card, transfer or USSD)</button><button class="btn btn--line btn--block" type="button" id="feeGo">Pay by bank transfer</button>` : `<button class="btn btn--block" type="button" id="feeGo">Proceed</button>`}`);
     const g = $("#feeGo", box);
     if (g) g.addEventListener("click", feeTransferModal);
+    const fo = $("#feeOnline", box);
+    if (fo) fo.addEventListener("click", () => RH.payOnline({ purpose: "aipay_fee" }));
   }
   function feeTransferModal() {
     const fee = ME.fee;

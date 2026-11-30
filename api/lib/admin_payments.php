@@ -19,13 +19,18 @@ function r_admin_payments(): never
                     WHERE l.status = 'pending' AND l.kind IN ('topup', 'payout') ORDER BY l.id LIMIT 300")->fetchAll() as $t) {
             $m = $t['meta'] ? (json_decode($t['meta'], true) ?: []) : [];
             $topup = $t['kind'] === 'topup';
+            $auto = !$topup && flw_on() && flw_bank_code((string) ($m['bank'] ?? '')) !== null;
+            $flw = $topup ? null : flw_payout_state((int) $t['id']);
             $out[] = [
                 'product' => 'aimove', 'kind' => $t['kind'], 'id' => (string) $t['id'], 'amount' => abs((int) $t['amount']),
                 'who' => $t['full_name'], 'email' => $t['email'], 'at' => $t['created_at'], 'own' => (int) $t['user_id'] === $uid,
                 'what' => $topup ? (!empty($m['partner_job']) ? 'AiMove ' . lcfirst($t['title']) : 'AiMove wallet top-up') : 'AiMove rider payout',
                 'detail' => $topup ? 'Paid from ' . ($m['sender'] ?? '') . ' (' . ($m['bank'] ?? '') . ') into ' . AM_COLLECT['bank_name'] . ' ' . AM_COLLECT['account_number']
                     : 'Send to ' . ($m['bank'] ?? '') . ' ' . ($m['acct'] ?? '') . ' · ' . ($m['name'] ?? ''),
-                'yes' => $topup ? 'Money received' : 'I have paid it', 'no' => $topup ? 'Not received' : 'Return to earnings',
+                'yes' => $topup ? 'Money received' : ($auto ? 'Send with Flutterwave' : 'I have paid it'), 'no' => $topup ? 'Not received' : 'Return to earnings',
+                // A payout already on its way through Flutterwave has no buttons; one that failed to send says why.
+                'busy' => $flw && in_array($flw['status'], ['sent', 'successful'], true) ? 'Sending through Flutterwave…' : null,
+                'error' => $flw && $flw['status'] === 'error' ? 'Flutterwave could not send it: ' . $flw['note'] : null,
             ];
         }
     }

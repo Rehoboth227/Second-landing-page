@@ -141,6 +141,14 @@ SMEDAN certificate, CV) in My account; administrators see them in Applications, 
 Google and Facebook sign-in (`api/lib/social.php`) use the OAuth code flow on the server and appear only
 when keys are in the settings file. `terms.html` and `privacy.html` are the legal pages.
 
+## Online payments (Flutterwave)
+
+`api/lib/flutterwave.php`: Pay online for AiPay orders (settled to each seller's Flutterwave subaccount less
+5% commission), the AiPay review fee, AiMove top-ups and fares, and GreenFed orders (settled to GreenFed's
+account). Payments count only after the server verifies them with Flutterwave (return page, webhook with the
+secret hash, or the hourly `api/cron.php`); the daily `cron.php payouts` pays AiMove riders. Switched on by
+the `flutterwave` settings; otherwise bank transfer as before. The shared pay box is `RH.payOnline()`.
+
 ## AiPay digital products
 
 Sellers can sell e-books and audiobooks: the file is uploaded to private server storage

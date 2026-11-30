@@ -92,7 +92,7 @@
       );
     }
     if (data.csrf) csrf = data.csrf;
-    if ("user" in data) current = data;
+    if ("user" in data && "csrf" in data) current = data; // only real session replies (product states also have a "user")
     if (!res.ok || !data.ok) {
       if (data.error === "csrf" && retry) {
         await session(true);
@@ -263,7 +263,122 @@
     return new Promise(() => {});
   }
 
+  // ---------------------------------------------------------------- online payments (Flutterwave)
+  // payOnline({ purpose, id, amount, ask }) shows what will be paid (with the buyer's share of the fee) and
+  // then goes to Flutterwave's secure page. ask: true lets the person type the amount (wallet top-ups).
+  function payStyles() {
+    if (document.getElementById("rh-pay-css")) return;
+    const st = document.createElement("style");
+    st.id = "rh-pay-css";
+    st.textContent = `.rhp{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:grid;place-items:center;padding:16px;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.rhp__box{background:#fff;color:#0f172a;border-radius:18px;max-width:420px;width:100%;padding:22px;display:grid;gap:14px;box-shadow:0 30px 60px -20px rgba(0,0,0,.4)}
+.rhp h2{margin:0;font-size:20px}.rhp p{margin:0;color:#475569;font-size:14px}.rhp dl{margin:0;display:grid;gap:6px}.rhp dl div{display:flex;justify-content:space-between;gap:12px}
+.rhp dt{color:#475569}.rhp dd{margin:0;font-weight:600}.rhp .tot{border-top:1px solid #e2e8f0;padding-top:8px;font-size:17px}
+.rhp button{font:inherit;font-weight:700;border-radius:12px;padding:12px 16px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a}
+.rhp .go{background:#f5a623;border-color:#f5a623;color:#111}.rhp .go:disabled{opacity:.6;cursor:wait}.rhp .row{display:grid;gap:8px}
+.rhp input{font:inherit;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;width:100%;box-sizing:border-box}.rhp .err{color:#b91c1c}
+.rhp .chips{display:flex;flex-wrap:wrap;gap:6px}.rhp .chips button{padding:6px 10px;font-weight:600;font-size:13px}
+.rhp-note{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:9999;max-width:min(560px,calc(100% - 32px));padding:12px 16px;border-radius:12px;font:600 14px/1.4 system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(0,0,0,.35)}
+.rhp-note--ok{background:#dcfce7;color:#14532d}.rhp-note--bad{background:#fee2e2;color:#7f1d1d}.rhp-note--wait{background:#fef3c7;color:#78350f}`;
+    document.head.appendChild(st);
+  }
+  const naira = (n) => "₦" + Math.round(n).toLocaleString("en-NG");
+  function payOnline(opts) {
+    payStyles();
+    const box = document.createElement("div");
+    box.className = "rhp";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-label", "Pay online");
+    const close = () => box.remove();
+    box.addEventListener("click", (e) => e.target === box && close());
+    document.addEventListener("keydown", function k(e) {
+      if (e.key === "Escape") close(), document.removeEventListener("keydown", k);
+    });
+    document.body.appendChild(box);
+    const draw = (inner) => {
+      box.innerHTML = `<div class="rhp__box">${inner}</div>`;
+      const c = box.querySelector("[data-x]");
+      if (c) c.onclick = close;
+    };
+    const fail = (msg) =>
+      draw(`<h2>Pay online</h2><p class="err">${esc(msg)}</p><button type="button" data-x>Close</button>`);
+    const quote = async (amount) => {
+      draw(`<h2>Pay online</h2><p>Working out your total…</p>`);
+      let q;
+      try {
+        q = await call("pay/quote", {
+          method: "POST",
+          body: { purpose: opts.purpose, id: opts.id || 0, amount: amount || 0 },
+        });
+      } catch (e) {
+        return fail(e.message);
+      }
+      draw(`<h2>Pay online</h2><p>${esc(q.title)}. Pay by card, bank transfer or USSD on Flutterwave's secure page.</p>
+        <dl><div><dt>Amount</dt><dd>${naira(q.base)}</dd></div>${q.fee ? `<div><dt>Processing fee</dt><dd>${naira(q.fee)}</dd></div>` : ""}<div class="tot"><dt>You pay</dt><dd>${naira(q.total)}</dd></div></dl>
+        <p class="err" data-err hidden></p>
+        <div class="row"><button type="button" class="go" data-go>Continue to secure payment</button><button type="button" data-x>Cancel</button></div>
+        <p style="font-size:12px">Your card details go only to Flutterwave, never to Rehohub.</p>`);
+      box.querySelector("[data-go]").onclick = async (e) => {
+        e.target.disabled = true;
+        e.target.textContent = "Opening Flutterwave…";
+        try {
+          const r = await call("pay/start", {
+            method: "POST",
+            body: { purpose: opts.purpose, id: opts.id || 0, amount: amount || 0 },
+          });
+          location.href = r.link;
+        } catch (er) {
+          e.target.disabled = false;
+          e.target.textContent = "Continue to secure payment";
+          const m = box.querySelector("[data-err]");
+          m.hidden = false;
+          m.textContent = er.message;
+        }
+      };
+    };
+    if (!opts.ask) return quote(0);
+    draw(`<h2>${esc(opts.title || "Top up online")}</h2><p>How much would you like to add?</p>
+      <div class="chips">${[1000, 2000, 5000, 10000, 20000].map((v) => `<button type="button" data-v="${v}">${naira(v)}</button>`).join("")}</div>
+      <label><span class="sr-only">Amount in naira</span><input type="number" min="100" step="1" inputmode="numeric" placeholder="Amount (₦)" value="${opts.amount ? Math.ceil(opts.amount) : ""}" data-amt></label>
+      <div class="row"><button type="button" class="go" data-next>Continue</button><button type="button" data-x>Cancel</button></div>`);
+    const inp = box.querySelector("[data-amt]");
+    box.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => (inp.value = b.dataset.v)));
+    box.querySelector("[data-next]").onclick = () => {
+      const v = parseInt(inp.value, 10);
+      if (!(v >= 100)) return inp.focus();
+      quote(v);
+    };
+    inp.focus();
+  }
+  // Coming back from Flutterwave: ?pay=ok|failed|pending|cancelled. Show it once, then tidy the address.
+  function payNotice() {
+    const st = new URLSearchParams(location.search).get("pay");
+    if (!st) return;
+    payStyles();
+    const msg = {
+      ok: ["ok", "Payment received. Thank you!"],
+      pending: [
+        "wait",
+        "We're waiting for Flutterwave to confirm your payment. This page updates once it's confirmed.",
+      ],
+      failed: ["bad", "The payment didn't go through. No money was taken; you can try again."],
+      cancelled: ["bad", "Payment cancelled. You can try again whenever you're ready."],
+    }[st] || ["wait", "We couldn't find that payment. If money left your account, contact us."];
+    const n = document.createElement("div");
+    n.className = "rhp-note rhp-note--" + msg[0];
+    n.setAttribute("role", "status");
+    n.textContent = msg[1];
+    document.body.appendChild(n);
+    setTimeout(() => n.remove(), 8000);
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", payNotice);
+  else payNotice();
+
   window.RH = {
+    payOnline,
+    payOn: () => !!(current && current.pay_online), // online payment is switched on
     call,
     raw,
     session,

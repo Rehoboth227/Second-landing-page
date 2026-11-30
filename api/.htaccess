@@ -9,6 +9,6 @@ DirectoryIndex index.php
 </IfModule>
 
 # Never serve the settings file, the sample or the library code directly
-<FilesMatch "^(config\.php|config\.sample\.php)$">
+<FilesMatch "^(config\.php|config\.sample\.php|cron\.php)$">
   Require all denied
 </FilesMatch>

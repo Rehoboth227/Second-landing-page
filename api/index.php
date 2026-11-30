@@ -21,6 +21,7 @@ require __DIR__ . '/lib/admin_payments.php';
 require __DIR__ . '/lib/aimove_partner.php';
 require __DIR__ . '/lib/app_docs.php';
 require __DIR__ . '/lib/social.php';
+require __DIR__ . '/lib/flutterwave.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -76,7 +77,8 @@ if ($method === 'POST') {
 }
 
 start_session();
-if ($method === 'POST') {
+// Flutterwave's webhook comes from Flutterwave's servers, not a browser: it is checked with the secret hash instead.
+if ($method === 'POST' && $route !== 'pay/webhook') {
     require_csrf();
 }
 
@@ -93,6 +95,10 @@ $routes = [
     'GET auth/social/pending' => 'r_social_pending',
     'POST auth/social/complete' => 'r_social_complete',
     'POST me/social/unlink' => 'r_social_unlink',
+    'POST pay/quote' => 'r_pay_quote',
+    'POST pay/start' => 'r_pay_start',
+    'GET pay/return' => 'r_pay_return',
+    'POST pay/webhook' => 'r_pay_webhook',
     'POST auth/forgot' => 'r_forgot',
     'POST auth/reset' => 'r_reset',
     'POST me/profile' => 'r_profile',
@@ -220,7 +226,7 @@ $handler();
 function session_payload(): array
 {
     $u = current_user();
-    $out = ['csrf' => $_SESSION['csrf'], 'user' => null, 'sign_in_with' => social_enabled()];
+    $out = ['csrf' => $_SESSION['csrf'], 'user' => null, 'sign_in_with' => social_enabled(), 'pay_online' => flw_on()];
     if ($u) {
         $uid = (int) $u['id'];
         $out['user'] = [

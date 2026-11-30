@@ -324,8 +324,14 @@ function am_promote_scheduled(): void
 function am_ledger_out(array $t): array
 {
     $meta = $t['meta'] ? (json_decode($t['meta'], true) ?: []) : [];
-    return ['id' => 't' . $t['id'], 'title' => $t['title'], 'sub' => (string) ($t['ref'] ?? ''), 'amt' => (int) $t['amount'],
+    $out = ['id' => 't' . $t['id'], 'title' => $t['title'], 'sub' => (string) ($t['ref'] ?? ''), 'amt' => (int) $t['amount'],
         'status' => $t['status'], 'kind' => $t['kind'], 'at' => strtotime($t['created_at'] . ' UTC') * 1000, 'meta' => $meta];
+    if ($t['kind'] === 'payout') {
+        // Online payouts: 'auto' = this bank can be paid through Flutterwave; 'flw' = what happened to the transfer.
+        $out['auto'] = flw_on() && flw_bank_code((string) ($meta['bank'] ?? '')) !== null;
+        $out['flw'] = $t['status'] === 'pending' ? flw_payout_state((int) $t['id']) : null;
+    }
+    return $out;
 }
 
 // ------------------------------------------------------------------ public
@@ -704,7 +710,13 @@ function r_am_payout(): never
     $to = "{$p['bank_name']} •••• " . substr((string) $p['bank_acct'], -4);
     q("INSERT INTO aimove_ledger (user_id, account, kind, amount, status, title, ref, meta) VALUES (?, 'earnings', 'payout', ?, 'pending', 'Withdrawal', ?, ?)",
         [$uid, -$amt, $to, json_encode(['bank' => $p['bank_name'], 'acct' => $p['bank_acct'], 'name' => $p['bank_holder']])]);
+    $lid = (int) $pdo->lastInsertId();
     $pdo->commit();
+    $c = flw_cfg();
+    if ($c && $c['payouts'] === 'auto' && flw_bank_code((string) $p['bank_name'])) {
+        [$sent, $why] = flw_send_payout(row('SELECT * FROM aimove_ledger WHERE id = ?', [$lid]));
+        ok(['message' => $sent ? 'NGN ' . number_format($amt) . ' is on its way to your bank.' : 'NGN ' . number_format($amt) . ' requested. Operations will send it shortly.']);
+    }
     $mail = (string) (config()['admin_notify_email'] ?? '');
     if ($mail !== '' && valid_email($mail)) {
         send_mail($mail, 'AiMove rider payout to send', "{$u['full_name']} asked to withdraw NGN " . number_format($amt) . " to {$p['bank_name']} {$p['bank_acct']} ({$p['bank_holder']}).\n\nPay it, then mark it paid in the admin console → Payments to confirm: " . site_url('account/admin.html#payments'));
@@ -732,6 +744,20 @@ function r_am_review(): never
     if (!in_array($decision, ['confirm', 'reject'], true)) {
         $pdo->rollBack();
         fail(422, 'invalid', 'Choose confirm or reject.');
+    }
+    $tr = $t['kind'] === 'payout' ? row('SELECT status FROM flw_transfers WHERE ledger_id = ?', [$tid]) : null;
+    if ($tr && in_array($tr['status'], ['sent', 'successful'], true)) {
+        $pdo->rollBack();
+        fail(409, 'state', 'This payout is already on its way through Flutterwave. It completes by itself.');
+    }
+    $meta = $t['meta'] ? (json_decode($t['meta'], true) ?: []) : [];
+    if ($t['kind'] === 'payout' && $decision === 'confirm' && flw_on() && flw_bank_code((string) ($meta['bank'] ?? ''))) {
+        q('UPDATE aimove_ledger SET reviewed_by = ? WHERE id = ?', [$aid, $tid]);
+        $pdo->commit();
+        [$sent, $why] = flw_send_payout($t);
+        audit($aid, 'aimove_payout_sent', (int) $t['user_id'], ['amount' => (int) $t['amount'], 'ok' => $sent]);
+        if (!$sent) fail(502, 'gateway', $why);
+        ok(['message' => 'Sent through Flutterwave. It is marked paid when the bank confirms, usually within minutes.']);
     }
     q('UPDATE aimove_ledger SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', [$decision === 'confirm' ? 'done' : 'rejected', $aid, now_utc(), $tid]);
     if ($t['kind'] === 'topup') {

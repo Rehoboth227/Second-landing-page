@@ -520,7 +520,13 @@ If you only want one of them, leave the other's values empty.
 - Suspended, banned or deactivated accounts can't get in this way either. Sign-ins are in the Activity log
   with the provider's name.
 
-## Updating a site that is already live: GreenFed staff and AiMove operations (November 2026)
+> ### ▶ START HERE: 30 November 2026
+>
+> Your live site has everything above this line (up to application documents, Google/Facebook sign-in and the
+> terms and privacy pages, plus the settings-file fix). Apply the sections below **in order**: first GreenFed
+> staff and AiMove operations, then online payments with Flutterwave.
+
+## Updating a site that is already live: GreenFed staff and AiMove operations (30 November 2026)
 
 No database change: upload the new files (`api/lib/core.php`, `api/lib/greenfed.php`, `assets/js/greenfed-app.js`,
 `assets/js/aimove-app.js`, `assets/js/account.js`).
@@ -551,6 +557,103 @@ To give someone operations access, a super administrator goes to **Admin console
 **AiMove** and **Administrator**, and sends the invitation. The person opens the email, creates their account
 (or signs in), and from then on signs in at the normal Rehohub sign-in page (or **Sign in** in the AiMove app);
 AiMove opens straight on Operations. Super administrators also land in Operations.
+
+## Updating a site that is already live: online payments with Flutterwave (30 November 2026)
+
+Run this **after** migrations 001 to 009.
+
+1. cPanel → **phpMyAdmin** → your Rehohub database → **SQL** tab. Paste everything from
+   `database/migrations-010-flutterwave.sql` and press **Go**. It adds three new tables and is safe to run again.
+2. Upload the new files as usual, including `api/lib/flutterwave.php`, `api/cron.php`, `api/.htaccess`,
+   `assets/js/rh-auth.js`, `terms.html` and `privacy.html`.
+3. Add the Flutterwave settings to your private settings file (below). Until `secret_key` is filled in,
+   everything keeps working by bank transfer exactly as before.
+
+**What it does**
+
+- **AiPay orders**: buyers can choose **Pay online** (card, bank transfer or USSD on Flutterwave's secure
+  page). The order is confirmed automatically; the seller no longer has to confirm the transfer. Flutterwave
+  settles the money **straight to the seller's bank account** (a Flutterwave "subaccount" is created for each
+  seller automatically, from the bank details in their store profile), less **AiPay's 5% commission** on the
+  goods, which stays with Rehohub. Sellers whose bank isn't in AiPay's bank list can still be paid by transfer.
+- **AiPay review fee, AiMove wallet top-ups and AiMove delivery fares**: paid online to Rehohub and confirmed
+  automatically.
+- **GreenFed meal plans and groceries**: paid online and settled to **GreenFed's bank account** (the one in
+  GreenFed → Prices and bank).
+- **Fees**: on payments up to **NGN 20,000** the buyer pays Flutterwave's fee (1.4%), shown separately before
+  they pay; above NGN 20,000 the fee is shared half and half between the buyer and the seller (or GreenFed /
+  Rehohub). Change it with `fee_split_above`, or set `buyer_pays_fee` to `false` (see the warning below).
+- **AiMove riders are paid automatically once a day**: everything in their earnings goes to their bank in one
+  transfer (fewer transfer fees than paying per delivery). If a transfer fails, the money goes back to their
+  earnings and AiMove operations see why. Set `'payouts' => 'approve'` if you'd rather approve each one.
+- A payment only counts once this server has **asked Flutterwave and Flutterwave has confirmed it** (the right
+  reference, amount and currency), so nobody can fake a payment from their browser. The same payment can never
+  be counted twice. Card details never touch Rehohub.
+
+**The settings file** (add before the last `];`; use your **test** keys first, then the live ones):
+
+```php
+'flutterwave' => [
+    'secret_key'         => 'FLWSECK_TEST-...',   // Flutterwave > Settings > API keys
+    'webhook_hash'       => 'a-long-random-phrase-you-make-up',
+    'commission_percent' => 5,
+    'fee_split_above'    => 20000,
+    'buyer_pays_fee'     => true,
+    'payouts'            => 'auto',
+    'min_payout'         => 1000,
+],
+```
+
+**On Flutterwave's side** (dashboard at dashboard.flutterwave.com):
+
+1. **Settings → Webhooks**: URL `https://www.rehohub.com/api/pay/webhook`. In **Secret hash**, type the same
+   phrase you put in `webhook_hash`. Tick the options to receive webhooks for **successful charges**, **failed
+   charges** and **transfers**. Save.
+2. **Settings → Whitelisted IP addresses**: add your server's IP address (cPanel home page, right-hand side:
+   **Shared IP Address**). **Flutterwave refuses payouts from any other address**, even in test mode.
+3. **Fees**: leave the setting that makes customers pay the transaction fees **off**; the site adds the buyer's
+   share itself, so turning it on would charge buyers twice.
+4. **Balance for payouts**: rider payouts are sent from your Flutterwave balance. Check your settlement
+   preference keeps enough in the balance (or top it up), or payouts fail with "insufficient balance" (you are
+   emailed and they wait in AiMove → Operations → Money).
+5. **Tell Flutterwave what you sell.** Their agreement (Annexure 5) lists **marketplaces** (AiPay) and **digital
+   wallets / stored value** (the AiMove wallet) as services that need their **pre-approval**. Email your account
+   manager or compliance@flutterwave.com describing AiPay (sellers paid through subaccounts, 5% commission),
+   the AiMove prepaid delivery wallet and GreenFed, and ask for approval in writing.
+6. **Ask about the buyer fee.** Clause 6.1.32 says you must not surcharge customers for using Visa, Mastercard or
+   Amex "except where allowable by law and permitted by the Payment Scheme". Ask Flutterwave to confirm in
+   writing that adding the processing fee for the buyer is fine. If they say no, set `'buyer_pays_fee' => false`
+   and the seller / Rehohub bears the fee instead.
+7. **One check on the first live split payment**: open it in the dashboard and see whose share Flutterwave took its
+   fee from. The site assumes Rehohub's share (the default). If it was the seller's, add
+   `'split_fee_from' => 'subaccount'` to the settings so sellers aren't charged twice.
+
+**Cron jobs** (cPanel → **Cron Jobs**). Replace `YOUR_CPANEL_USERNAME`:
+
+| When             | Command                                                           |
+| ---------------- | ----------------------------------------------------------------- |
+| Once an hour     | `php /home/YOUR_CPANEL_USERNAME/public_html/api/cron.php`         |
+| Daily at 5:00 pm | `php /home/YOUR_CPANEL_USERNAME/public_html/api/cron.php payouts` |
+
+The hourly job catches any payment or payout whose webhook didn't arrive. The daily job pays the riders. Neither
+can be run from a browser.
+
+**Testing, then going live**
+
+1. With the **test** keys, pay for an AiPay order, a review fee, an AiMove top-up and a GreenFed plan using
+   Flutterwave's test cards (shown on Flutterwave's test checkout page). Each should come back with "Payment
+   received" and update straight away.
+2. Flutterwave's agreement (clauses 6.1.21–6.1.22) requires a **1–2 week live test with your own staff only**,
+   then signing their **Go-Live** document before the public uses it. Put the **live** secret key in the settings
+   file and do that staff-only test.
+3. **Refunds and disputes** are done in the Flutterwave dashboard (Transactions → the payment → Refund). If a
+   payment arrives after its order was cancelled, you are emailed to refund it. Flutterwave charges $3.50 per
+   refund and $38 per chargeback; it may also hold a **10% rolling reserve for 180 days**, and settles payments
+   the next business day.
+
+**Website checklist from the agreement (clause 6.1.17)**: privacy policy, refund / return / cancellation policy,
+delivery policy, service descriptions, contact phone and email, a one-business-day response promise and a card
+security statement. These are now in `terms.html` (sections 7–10) and `privacy.html`; have a lawyer read them.
 
 ## Invitations and approvals
 
@@ -642,6 +745,6 @@ offline.
 
 ## What is still front-end only (next phases)
 
-- **Payments** by card (Paystack or Flutterwave): payments are by bank transfer, confirmed by sellers or
-  the admin team, until a Paystack account is ready.
+- **Online payments** are built (Flutterwave). They switch on when the Flutterwave keys are in the settings
+  file; until then payments are by bank transfer.
 - **Backups**: turn on cPanel → **Backup** (or JetBackup) so the database is backed up daily.

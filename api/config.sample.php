@@ -80,6 +80,18 @@ return [
         'storage_dir' => '',
     ],
 
+    // Online payments with Flutterwave (optional). Leave 'secret_key' '' to keep bank-transfer payments only.
+    // See DEPLOY.md, "Online payments with Flutterwave". Never put these keys in a web page or in GitHub.
+    'flutterwave' => [
+        'secret_key'         => '',      // Flutterwave dashboard > Settings > API keys (FLWSECK-... for live)
+        'webhook_hash'       => '',      // the "Secret hash" you typed in Flutterwave > Settings > Webhooks
+        'commission_percent' => 5,       // Rehohub's commission on AiPay sales (of the goods)
+        'fee_split_above'    => 20000,   // up to this, the buyer pays Flutterwave's fee; above it, buyer and seller share it
+        'buyer_pays_fee'     => true,    // false: sellers / Rehohub bear the whole fee (check with Flutterwave: no card surcharges)
+        'payouts'            => 'auto',  // AiMove riders: 'auto' = paid daily by cron.php; 'approve' = operations approve first
+        'min_payout'         => 1000,    // smallest daily rider payout in naira
+    ],
+
     // "Continue with Google" and "Continue with Facebook" (optional). Leave the values '' to hide a
     // button. See DEPLOY.md, "Sign in with Google and Facebook", for how to get these.
     // Keep the secrets here only: never put them in a web page or in GitHub.

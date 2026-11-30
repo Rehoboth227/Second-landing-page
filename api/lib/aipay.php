@@ -159,7 +159,7 @@ function aipay_order_out(array $o, bool $withBank = false): array
         $files[(int) $f['product_id']] = $f;
     }
     $out = [
-        'code' => $o['code'], 'status' => $o['status'], 'delivery' => $o['delivery'],
+        'id' => (int) $o['id'], 'code' => $o['code'], 'status' => $o['status'], 'delivery' => $o['delivery'],
         'address' => $o['address'] ? (json_decode($o['address'], true) ?: null) : null,
         'subtotal' => (int) $o['subtotal'], 'delivery_fee' => (int) $o['delivery_fee'], 'total' => (int) $o['total'],
         'pay_sender' => $o['pay_sender'], 'pay_bank' => $o['pay_bank'], 'paid_at' => $o['paid_at'],

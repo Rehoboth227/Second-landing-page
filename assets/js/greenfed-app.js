@@ -732,6 +732,7 @@
     const c = a.pay_to || {};
     modal(`<h2>Pay the AiMove fare</h2><p class="mute">Grocery order #${esc(o.id)} · ${money(a.total)} for delivery by AiMove. Paid to AiMove, not to GreenFed.</p>
       <button class="btn btn--block" data-act="am-wallet" data-job="${a.id}" ${a.wallet >= a.total ? "" : "disabled"}>Pay from my AiMove wallet (${money(a.wallet)})</button>
+      ${RH.payOn() ? `<button class="btn btn--line btn--block" data-act="pay-online" data-purpose="aimove_fare" data-id="${a.id}">Pay online (card, transfer or USSD)</button>` : ""}
       ${a.wallet >= a.total ? "" : `<p class="mute" style="font-size:13px">Your AiMove wallet balance is too low. Pay by transfer instead:</p>`}
       <dl class="kv"><div><dt>Bank</dt><dd>${esc(c.bank_name || "")}</dd></div><div><dt>Account name</dt><dd>${esc(c.account_name || "")}</dd></div><div><dt>Account number</dt><dd>${esc(c.account_number || "")}</dd></div><div><dt>Amount</dt><dd>${money(a.total)}</dd></div></dl>
       <form class="stack" data-form="ampay" data-job="${a.id}" novalidate><div class="grid2"><label class="field"><span>Name on your account</span><input class="inp" name="sender" value="${esc(S.user.name)}"></label><label class="field"><span>Your bank</span><input class="inp" name="bank" placeholder="e.g. GTBank, OPay"></label></div>
@@ -764,6 +765,11 @@
       <ol class="tl"><li class="${sent ? "done" : "now"}"><b>Transfer exactly ${money(o.total)}</b><small>From any Nigerian bank app. Put ${esc(ref)} in the narration if you can.</small></li><li class="${sent ? "now" : ""}"><b>Tell us you've paid</b><small>We check the account and confirm, usually within a few hours.</small></li><li><b>${o.kind === "plan" ? "A nutritionist picks up your plan" : "We gather, check and pack your groceries"}</b><small>You'll see each step here and in Notifications.</small></li></ol>
       ${o.note ? `<div class="pin" style="background:var(--r-soft)"><span><b>We couldn't confirm your last transfer:</b> ${esc(o.note)}</span></div>` : ""}
       ${amBox(o)}
+      ${
+        RH.payOn() && !sent
+          ? `<button class="btn btn--block" data-act="pay-online" data-purpose="greenfed_order" data-id="${o.id}">${ic("wallet")}Pay ${money(o.total)} online (card, transfer or USSD)</button><p class="mute center" style="margin:0;font-size:13px">Confirmed straight away. Or pay by bank transfer below.</p>`
+          : ""
+      }
       ${
         sent
           ? `<div class="pin"><span><b>Thanks.</b> You told us you paid from ${esc(o.paySender)} (${esc(o.payBank)}). We're confirming it now.</span></div>`
@@ -1633,6 +1639,7 @@
       const o = order(id);
       if (o && o.aimove) amPayModal(o);
     }
+    if (a === "pay-online") RH.payOnline({ purpose: b.dataset.purpose, id: +b.dataset.id });
     if (a === "am-wallet") {
       b.disabled = true;
       act(api("aimove/partner/pay", { job: +b.dataset.job, method: "wallet" })).then(() => closeModal());
