@@ -53,6 +53,7 @@ function config(): array
     $candidates[] = dirname(__DIR__) . '/config.php';            // public_html/api/config.php
     foreach ($candidates as $file) {
         if (is_file($file)) {
+            $GLOBALS['rh_settings_file'] = realpath($file) ?: $file; // so a typing mistake in it can be explained
             $loaded = require $file;
             if (is_array($loaded)) {
                 return $cfg = $loaded;

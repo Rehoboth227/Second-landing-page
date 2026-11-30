@@ -28,8 +28,29 @@ set_exception_handler(function (Throwable $e) {
     if (!headers_sent()) {
         http_response_code(500);
     }
-    echo json_encode(['ok' => false, 'error' => 'server', 'message' => 'Something went wrong. Please try again.']);
+    [$code, $msg] = explain_failure($e);
+    echo json_encode(['ok' => false, 'error' => $code, 'message' => $msg]);
 });
+
+/**
+ * Turns a server fault into a message that tells the site owner where to look, without revealing anything
+ * private (no file paths, settings or database details: those go only to the server error log).
+ */
+function explain_failure(Throwable $e): array
+{
+    $settings = (string) ($GLOBALS['rh_settings_file'] ?? '');
+    if ($e instanceof ParseError && $settings !== '' && (realpath($e->getFile()) ?: $e->getFile()) === $settings) {
+        return ['settings_file', 'The website\'s private settings file has a typing mistake (often a missing comma, quote or bracket). '
+            . 'The exact line is in the server error log (cPanel > Errors).'];
+    }
+    if ($e instanceof ParseError || ($e instanceof Error && str_starts_with($e->getMessage(), 'Call to undefined function'))) {
+        return ['server_files', 'Some of the website\'s server files are missing or out of date. Upload all the files in the api folder again.'];
+    }
+    if ($e instanceof PDOException && in_array((string) $e->getCode(), ['42S02', '42S22'], true)) {
+        return ['db_update', 'The database is missing an update. Run the newest migration file in phpMyAdmin (see DEPLOY.md).'];
+    }
+    return ['server', 'Something went wrong. Please try again.'];
+}
 
 config();
 if (!empty(config()['require_https']) && !is_https() && !is_dev()) {
