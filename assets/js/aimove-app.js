@@ -577,11 +577,6 @@
         <a class="logo logo--word" href="${NAV[r][0][0]}"><img src="../assets/img/aimove/logo.svg" alt="AiMove" width="1798" height="512"></a>
         <nav class="nav" aria-label="Main"><h2>${r === "admin" ? "Operations" : r === "rider" ? "Rider" : "Menu"}</h2><ul>${nav}</ul></nav>
         <div class="side__foot">
-          ${
-            MYROLES.length > 1
-              ? `<label class="rolebox"><small>Your roles</small><select class="inp" data-act="role" aria-label="Switch between your roles">${MYROLES.map((k) => `<option value="${k}" ${k === r ? "selected" : ""}>${ROLE_NAME[k]}</option>`).join("")}</select></label>`
-              : ""
-          }
           ${RH.isAdminFor(ACCOUNT, "aimove") ? `<a class="link" href="${esc(RH.url("account/admin.html"))}" style="font-size:13px;display:inline-block;margin:6px 4px 0">Admin console</a>` : ""}
           <a class="link" href="${esc(RH.url("account/index.html"))}" style="font-size:13px;display:inline-block;margin:6px 4px 10px">My Rehohub account</a>
           <div class="me"><span class="ava ${r === "rider" ? "ava--o" : ""}">${initials(who)}</span><div><b>${esc(who)}</b><small>${ROLE_NAME[r]}</small></div></div>
@@ -1527,13 +1522,6 @@
   document.addEventListener("change", (e) => {
     const t = e.target;
     const a = t.dataset.act;
-    if (a === "role" && MYROLES.includes(t.value)) {
-      S.session = { role: t.value };
-      local.set("am-role:" + ACCOUNT.id, t.value);
-      sync()
-        .catch(() => {})
-        .then(() => go(HOME[t.value]));
-    }
     if (a === "pref") {
       S.prefs[t.dataset.k] = t.checked;
       document.body.classList.toggle("dark", !!S.prefs.dark);
@@ -1790,8 +1778,9 @@
       await RH.guard("aimove", ["customer", "rider"]); // explains pending / not added yet
       return;
     }
-    const saved = local.get("am-role:" + ACCOUNT.id, "");
-    S.session = { role: MYROLES.includes(saved) ? saved : MYROLES[0] };
+    // No switching between sides: AiMove administrators always open Operations, riders the rider app,
+    // and everyone else the customer app.
+    S.session = { role: ["admin", "rider", "customer"].find((r) => MYROLES.includes(r)) };
     try {
       const cfg = await api("aimove/config");
       MAPS.key = cfg.maps_key || "";

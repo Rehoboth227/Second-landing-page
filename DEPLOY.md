@@ -520,6 +520,38 @@ If you only want one of them, leave the other's values empty.
 - Suspended, banned or deactivated accounts can't get in this way either. Sign-ins are in the Activity log
   with the provider's name.
 
+## Updating a site that is already live: GreenFed staff and AiMove operations (November 2026)
+
+No database change: upload the new files (`api/lib/core.php`, `api/lib/greenfed.php`, `assets/js/greenfed-app.js`,
+`assets/js/aimove-app.js`, `assets/js/account.js`).
+
+**GreenFed staff.** Supply and quality checks now happen offline, so _supply manager_ and _quality assurance_ are
+no longer staff roles in the app:
+
+- **Meal plans** go to **nutritionists** (as before).
+- **Grocery orders** go straight from "payment confirmed" to **packaging & delivery**, who press **Mark as
+  packed**; an AiMove rider then collects and delivers the order. Packers can pack the next order straight away
+  and see their packed orders under "With AiMove".
+- The **community** is looked after by **health specialists** (as before). Suppliers still mark items supplied.
+- **Every GreenFed employee can also shop as a customer**: the "Your roles" menu at the bottom of the GreenFed
+  menu switches between Employee and Customer. Employees **never** see the admin side; only GreenFed
+  administrators and super administrators do, and the server checks this on every request.
+- Staff already approved as supply manager or quality assurance keep customer access only. Their old orders
+  part-way through gathering or quality checks can simply be packed. You can suspend those roles in **Admin
+  console → Applications** (filter: Approved) if you prefer.
+
+**AiMove: no role switch, and how operations signs in.** The "Your roles" switch is gone. Each person opens
+one side of AiMove:
+
+1. **AiMove administrators open Operations** (shipments, fleet, top-ups and payouts).
+2. Otherwise, **riders open the rider app**.
+3. Everyone else opens the customer app.
+
+To give someone operations access, a super administrator goes to **Admin console → Invitations**, chooses
+**AiMove** and **Administrator**, and sends the invitation. The person opens the email, creates their account
+(or signs in), and from then on signs in at the normal Rehohub sign-in page (or **Sign in** in the AiMove app);
+AiMove opens straight on Operations. Super administrators also land in Operations.
+
 ## Invitations and approvals
 
 **Approvals** (Admin console → Applications) are for people who **sign up themselves** for a role that needs

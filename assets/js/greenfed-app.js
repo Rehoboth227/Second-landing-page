@@ -157,7 +157,12 @@
   ];
 
   const PLAN_FLOW = ["PAID", "PICKED", "IN_PROGRESS", "DELIVERED"];
-  const GROC_FLOW = ["PAID", "GATHERING", "QA", "PACKAGED", "EN_ROUTE", "DELIVERED"];
+  // Supply and quality checks happen offline, so a paid grocery order goes straight to packing.
+  // Orders that went through the old gathering / quality stages still show them.
+  const GROC_FLOW = ["PAID", "PACKAGED", "EN_ROUTE", "DELIVERED"];
+  const OLD_GROC_FLOW = ["PAID", "GATHERING", "QA", "PACKAGED", "EN_ROUTE", "DELIVERED"];
+  const grocFlow = (o) =>
+    (o.history || []).some((h) => h[0] === "GATHERING" || h[0] === "QA") ? OLD_GROC_FLOW : GROC_FLOW;
   const LABEL = {
     AWAITING_PAYMENT: "Waiting for your transfer",
     PAYMENT_SENT: "Confirming your payment",
@@ -192,14 +197,13 @@
   };
   const chip = (s) => `<span class="st st--${s}">${SHORT[s] || s}</span>`;
 
-  // Employee types from the requirements, which work queue each one sees, and how they are paid.
-  // Nutritionists are paid per delivered meal plan; suppliers are partners paid per delivery
-  // contract and the rest are salaried, both outside the app, so their meter only counts tasks.
+  // GreenFed staff, which work queue each one sees, and how they are paid. Meal plans go to
+  // nutritionists (paid per delivered plan), grocery orders to packaging & delivery, and the community
+  // to health specialists. Suppliers are partners paid per delivery contract; the rest are salaried,
+  // both outside the app, so their meter only counts tasks. Supply and quality checks are offline.
   const EMP = {
     nutritionist: { name: "Nutritionist", queue: "Meal plans", pay: "task" },
-    supply: { name: "Supply manager", queue: "Grocery orders: gathering", pay: "salary" },
-    qa: { name: "Quality assurance", queue: "Grocery orders: quality check", pay: "salary" },
-    delivery: { name: "Packaging & delivery", queue: "Grocery orders: pack and deliver", pay: "salary" },
+    delivery: { name: "Packaging & delivery", queue: "Grocery orders: pack and send", pay: "salary" },
     health: { name: "Health specialist", queue: "Community", pay: "salary" },
     supplier: { name: "Supplier", queue: "Grocery supply requests", pay: "contract" },
   };
@@ -347,7 +351,7 @@
   };
 
   function timeline(o) {
-    const flow = o.kind === "plan" ? PLAN_FLOW : GROC_FLOW;
+    const flow = o.kind === "plan" ? PLAN_FLOW : grocFlow(o);
     const idx = flow.indexOf(o.status);
     if (o.status === "CANCELLED") return `<p class="mute">This order was cancelled.</p>`;
     const waiting = o.status === "AWAITING_PAYMENT" || o.status === "PAYMENT_SENT";
@@ -892,7 +896,7 @@
     const o = order(id);
     if (!o || o.owner) return go("#/orders");
     const isG = o.kind === "grocery";
-    const flow = isG ? GROC_FLOW : PLAN_FLOW;
+    const flow = isG ? grocFlow(o) : PLAN_FLOW;
     const conflict = S.conflicts.find((c) => c.order === o.id);
     const payBox =
       o.status === "AWAITING_PAYMENT"
@@ -1100,10 +1104,9 @@
   function queueFor(type) {
     const O = S.orders;
     if (type === "nutritionist") return O.filter((o) => o.kind === "plan" && o.status === "PAID");
-    if (type === "supply") return O.filter((o) => o.kind === "grocery" && o.status === "PAID");
-    if (type === "supplier") return O.filter((o) => o.kind === "grocery" && ["PAID", "GATHERING"].includes(o.status));
-    if (type === "qa") return O.filter((o) => o.kind === "grocery" && o.status === "GATHERING" && o.gathered);
-    if (type === "delivery") return O.filter((o) => o.kind === "grocery" && o.status === "QA" && o.passed);
+    const packable = (o) => o.kind === "grocery" && ["PAID", "GATHERING", "QA"].includes(o.status);
+    if (type === "supplier") return O.filter(packable);
+    if (type === "delivery") return O.filter(packable);
     return [];
   }
   const mine = (o, key) => (o.staffMine || []).includes(key);
@@ -1113,11 +1116,11 @@
       return O.find(
         (o) => o.kind === "plan" && ["PICKED", "IN_PROGRESS"].includes(o.status) && mine(o, "nutritionist"),
       );
-    if (type === "supply")
-      return O.find((o) => o.kind === "grocery" && o.status === "GATHERING" && !o.gathered && mine(o, "supply"));
-    if (type === "qa") return O.find((o) => o.kind === "grocery" && o.status === "QA" && !o.passed && mine(o, "qa"));
+    // Orders an AiMove rider delivers don't hold up the packer: they can pack the next one straight away.
     if (type === "delivery")
-      return O.find((o) => o.kind === "grocery" && ["PACKAGED", "EN_ROUTE"].includes(o.status) && mine(o, "delivery"));
+      return O.find(
+        (o) => o.kind === "grocery" && ["PACKAGED", "EN_ROUTE"].includes(o.status) && mine(o, "delivery") && !o.aimove,
+      );
     return null;
   }
   const owner = (o) => o.owner || S.user.name;
@@ -1158,20 +1161,14 @@
         ? act.status === "PICKED"
           ? ["Start working on plan", "start"]
           : null
-        : t === "supply"
-          ? ["Mark as gathered", "gathered"]
-          : t === "qa"
-            ? ["Pass quality check", "passed"]
-            : act.aimove
-              ? null
-              : act.status === "PACKAGED"
-                ? ["Out for delivery", "out"]
-                : ["Mark delivered", "delivered"];
+        : act.status === "PACKAGED"
+          ? ["Out for delivery", "out"]
+          : ["Mark delivered", "delivered"];
       actHtml = `<section class="job job--active"><div class="row row--sb wrap"><b>Current order · ${esc(isP ? act.name : "#" + act.id)}</b>${chip(act.status)}</div>
         <dl class="kv"><div><dt>Client</dt><dd>${esc(owner(act))}</dd></div>${isP ? `<div><dt>Persons</dt><dd>${persons(act)}</dd></div><div><dt>Weeks</dt><dd>${act.weeks}</dd></div><div><dt>Meals</dt><dd>${esc(act.meals.join(", "))}</dd></div><div><dt>Allergies</dt><dd>${esc(act.allergies.join(", ") || "None")}</dd></div>${act.info ? `<div><dt>Notes</dt><dd>${esc(act.info)}</dd></div>` : ""}` : `<div><dt>Items</dt><dd>${esc(linesText(act))}</dd></div><div><dt>Deliver to</dt><dd>${esc(act.address)}</dd></div><div><dt>Slot</dt><dd>${esc(act.slot)}</dd></div>`}</dl>
         ${isP && act.status === "IN_PROGRESS" ? planEditor(act) : ""}
         ${step ? `<button class="btn btn--o" data-act="emp-step" data-id="${act.id}" data-s="${step[1]}">${step[0]}</button>` : ""}
-        ${!isP && act.aimove && t === "delivery" ? `<p class="mute">Packed. An AiMove rider collects it${act.aimove.delivery ? ` (${esc(AM_ST[act.aimove.delivery.status] || act.aimove.delivery.status)}, ${esc(act.aimove.delivery.tracking)})` : " once the customer's AiMove fare is paid"}; the order updates itself when the rider picks it up and delivers it.</p>` : ""}</section>`;
+</section>`;
     }
     const health = t === "health";
     return {
@@ -1199,7 +1196,7 @@
                       (
                         o,
                       ) => `<article class="job"><div class="row row--sb wrap"><b>${esc(o.kind === "plan" ? o.name + " · " + persons(o) + " persons" : "Grocery #" + o.id)}</b>${chip(o.status)}</div><small class="mute">${esc(owner(o))} · ${ago(o.created)}${o.kind === "plan" ? " · " + esc(o.meals.join(", ")) : " · " + o.items.length + " items · " + esc(o.slot)}</small>
-            ${t === "supplier" ? `<p class="mute">${esc(linesText(o))}</p><button class="btn btn--sm" style="justify-self:start" data-act="supplied" data-id="${o.id}" ${o.supplied ? "disabled" : ""}>${o.supplied ? "Supplied" : "Mark items supplied"}</button>` : `<button class="btn btn--sm" style="justify-self:start" data-act="emp-pick" data-id="${o.id}" ${act ? "disabled" : ""}>Pick this order</button>`}</article>`,
+            ${t === "supplier" ? `<p class="mute">${esc(linesText(o))}</p><button class="btn btn--sm" style="justify-self:start" data-act="supplied" data-id="${o.id}" ${o.supplied ? "disabled" : ""}>${o.supplied ? "Supplied" : "Mark items supplied"}</button>` : `<button class="btn btn--sm" style="justify-self:start" data-act="emp-pick" data-id="${o.id}" ${act ? "disabled" : ""}>${o.kind === "grocery" ? "Mark as packed" : "Pick this order"}</button>`}</article>`,
                     )
                     .join("")
                 : `<div class="card empty"><b>Queue is empty</b>New orders appear here once GreenFed confirms the client's payment.</div>`
@@ -1207,9 +1204,29 @@
             ${act && queue.length && t !== "supplier" ? `<p class="mute" style="font-size:13px">You can hold one order at a time. Finish your current order to pick another.</p>` : ""}</section>`
       }</div>
       <aside class="stack"><section class="card stack"><h2 class="h" style="margin:0">Work meter</h2><b style="font-size:28px;color:var(--p)">${S.emp.tasks} task${S.emp.tasks === 1 ? "" : "s"}</b><div class="meter"><i style="width:${Math.min(100, S.emp.tasks * 2)}%"></i></div><p class="mute">${EMP[t] && EMP[t].pay === "task" ? `Due to you: <b>${money(S.emp.tasks * RATE())}</b> (${money(RATE())} per plan)` : esc(payLine())}</p><a class="btn btn--line btn--sm" href="#/work/earnings">Details</a></section>
-        <section class="card stack"><b>Order chain</b><p class="mute" style="font-size:13px">Supply manager → Quality assurance → Packaging &amp; delivery. Each stage is visible to the client.</p></section></aside></div>`,
+        ${t === "delivery" ? packedList() : ""}
+        <section class="card stack"><b>How orders move</b><p class="mute" style="font-size:13px">Meal plans: nutritionist. Grocery orders: supply and quality checks are done offline, then packaging &amp; delivery packs the order and an AiMove rider delivers it. Each stage is visible to the client.</p></section></aside></div>`,
     };
   };
+  // Packed orders now with AiMove riders, so the packer can see where each one is.
+  function packedList() {
+    const list = S.orders.filter(
+      (o) => o.kind === "grocery" && o.aimove && ["PACKAGED", "EN_ROUTE"].includes(o.status) && mine(o, "delivery"),
+    );
+    if (!list.length) return "";
+    return `<section class="card stack"><h2 class="h" style="margin:0">With AiMove</h2>${list
+      .map(
+        (o) =>
+          `<div class="row row--sb wrap"><span><b>#${esc(o.id)}</b> · <small class="mute">${esc(owner(o))}</small></span><small>${
+            o.aimove.delivery
+              ? esc(AM_ST[o.aimove.delivery.status] || o.aimove.delivery.status) +
+                " · " +
+                esc(o.aimove.delivery.tracking)
+              : "Waiting for the customer's AiMove fare"
+          }</small></div>`,
+      )
+      .join("")}</section>`;
+  }
   V.earnings = () => {
     const perTask = EMP[S.emp.type] && EMP[S.emp.type].pay === "task";
     return {
@@ -1944,6 +1961,8 @@
       .map((r) => ROLEMAP[r])
       .filter(Boolean);
     if (RH.isAdminFor && RH.isAdminFor(ACCOUNT, "greenfed") && !MYROLES.includes("admin")) MYROLES.push("admin");
+    // Every GreenFed employee can also shop as a customer.
+    if (RH.rolesIn(ACCOUNT, "greenfed").includes("employee") && !MYROLES.includes("user")) MYROLES.push("user");
     if (!MYROLES.length) {
       await RH.guard("greenfed", ["customer", "employee"]); // explains pending / not added yet
       return;

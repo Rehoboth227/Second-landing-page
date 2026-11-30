@@ -2,8 +2,10 @@
 /*
  * GreenFed: households, health records, meal plans, grocery orders, staff work, communities.
  * Included by api/index.php. Uses the shared Rehohub accounts: a GreenFed "customer" orders,
- * an approved "employee" (nutritionist, supply manager, quality assurance, packaging & delivery,
- * health specialist or supplier) works the orders, and GreenFed administrators run the company.
+ * an approved "employee" works: nutritionists make meal plans, packaging & delivery packs grocery
+ * orders (AiMove riders deliver them), health specialists look after the communities, and suppliers
+ * mark items supplied. Supply and quality checks happen offline. Every employee can also shop as a
+ * customer. GreenFed administrators run the company.
  *
  * Money: prices are set by administrators (gf_settings, gf_items) and worked out here, never in
  * the browser. Customers pay by bank transfer to the GreenFed account; an administrator confirms
@@ -18,11 +20,11 @@ const GF_MEALS = ['Breakfast', 'Brunch', 'Lunch', 'Snacks', 'Dinner'];
 const GF_CATS = ['Fruits', 'Veges', 'Snacks', 'Breads', 'Drinks', 'Proteins', 'Grains'];
 const GF_SLOTS = ['Monday, 10:00–12:00', 'Wednesday, 14:00–16:00', 'Friday, 14:00–16:00', 'Saturday, 10:00–12:00'];
 const GF_EMP = [
-    'nutritionist' => 'nutritionist', 'supply_manager' => 'supply', 'quality_assurance' => 'qa',
-    'packaging_delivery' => 'delivery', 'health_specialist' => 'health', 'supplier' => 'supplier',
+    'nutritionist' => 'nutritionist', 'packaging_delivery' => 'delivery', 'health_specialist' => 'health', 'supplier' => 'supplier',
 ];
-const GF_EMP_NAME = ['nutritionist' => 'Nutritionist', 'supply' => 'Supply manager', 'qa' => 'Quality assurance',
-    'delivery' => 'Packaging & delivery', 'health' => 'Health specialist', 'supplier' => 'Supplier'];
+const GF_EMP_NAME = ['nutritionist' => 'Nutritionist', 'delivery' => 'Packaging & delivery', 'health' => 'Health specialist', 'supplier' => 'Supplier'];
+// Grocery orders that may be packed: paid, or (orders from before supply and QA went offline) part-way through those stages.
+const GF_PACKABLE = ['PAID', 'GATHERING', 'QA'];
 const GF_PREFS = ['email' => true, 'push' => true, 'promos' => true, 'community' => true, 'dark' => false];
 
 // ------------------------------------------------------------------ helpers
@@ -51,6 +53,7 @@ function gf_access(int $uid): array
             $d = $m['details'] ? (json_decode($m['details'], true) ?: []) : [];
             $type = GF_EMP[$d['employee_type'] ?? ''] ?? null;
             if ($type) $roles[] = 'employee';
+            $roles[] = 'user'; // every GreenFed employee can also shop as a customer
         }
         if ($m['role'] === 'admin') $roles[] = 'admin';
     }
@@ -260,10 +263,8 @@ function r_gf_state(): never
         $t = $a['type'];
         $where = [
             'nutritionist' => "kind = 'plan' AND status IN ('PAID','PICKED','IN_PROGRESS','DELIVERED')",
-            'supply' => "kind = 'grocery' AND status IN ('PAID','GATHERING','QA','PACKAGED','EN_ROUTE','DELIVERED')",
-            'supplier' => "kind = 'grocery' AND status IN ('PAID','GATHERING')",
-            'qa' => "kind = 'grocery' AND status IN ('GATHERING','QA','PACKAGED','EN_ROUTE','DELIVERED')",
-            'delivery' => "kind = 'grocery' AND status IN ('QA','PACKAGED','EN_ROUTE','DELIVERED')",
+            'supplier' => "kind = 'grocery' AND status IN ('PAID','GATHERING','QA')",
+            'delivery' => "kind = 'grocery' AND status IN ('PAID','GATHERING','QA','PACKAGED','EN_ROUTE','DELIVERED')",
             'health' => '0',
         ][$t] ?? '0';
         $out['orders'] = array_map(fn ($o) => gf_order_out($o, false, $uid), q("SELECT * FROM gf_orders WHERE $where ORDER BY id DESC LIMIT 200")->fetchAll());
@@ -285,7 +286,7 @@ function r_gf_state(): never
             $d = $s['details'] ? (json_decode($s['details'], true) ?: []) : [];
             $type = GF_EMP[$d['employee_type'] ?? ''] ?? '';
             $tasks = (int) row('SELECT COUNT(*) n FROM gf_tasks WHERE user_id = ? AND payout_id IS NULL', [(int) $s['id']])['n'];
-            $staff[] = ['id' => (int) $s['id'], 'name' => $s['full_name'], 'email' => $s['email'], 'type' => $type, 'typeName' => GF_EMP_NAME[$type] ?? '',
+            $staff[] = ['id' => (int) $s['id'], 'name' => $s['full_name'], 'email' => $s['email'], 'type' => $type, 'typeName' => GF_EMP_NAME[$type] ?? 'Supply / quality (offline, customer access only)',
                 'tasks' => $tasks, 'due' => $type === 'nutritionist' ? $tasks * $set['nutritionist_rate'] : null,
                 'bank' => $s['bank_acct'] ? "{$s['bank_name']} {$s['bank_acct']} · {$s['bank_holder']}" : ''];
         }
@@ -626,30 +627,11 @@ function r_gf_work(): never
             gf_task($uid, 'nutritionist', $id, 'Meal plan delivered');
             $note = "Your $label is ready. Open it in GreenFed.";
             break;
-        case 'supply:pick':
-            if ($o['kind'] !== 'grocery' || $o['status'] !== 'PAID') $bad('This order has already been picked.');
-            if ($active('supply', ['GATHERING']) && false) $bad('');
-            $set('GATHERING', 'supply');
-            $note = "Your $label is being gathered.";
-            break;
-        case 'supply:gathered':
-            if (!$mineAs('supply') || $o['status'] !== 'GATHERING' || $o['gathered']) $bad('This order is not yours to update.');
-            q('UPDATE gf_orders SET gathered = 1 WHERE id = ?', [$id]);
-            gf_task($uid, 'supply', $id, 'Order gathered');
-            break;
-        case 'qa:pick':
-            if ($o['status'] !== 'GATHERING' || !$o['gathered']) $bad('This order is not ready for quality check.');
-            $set('QA', 'qa');
-            $note = "Your $label is in quality assurance.";
-            break;
-        case 'qa:passed':
-            if (!$mineAs('qa') || $o['status'] !== 'QA' || $o['passed']) $bad('This order is not yours to check.');
-            q('UPDATE gf_orders SET passed = 1 WHERE id = ?', [$id]);
-            gf_task($uid, 'qa', $id, 'Quality check passed');
-            break;
         case 'delivery:pick':
-            if ($o['status'] !== 'QA' || !$o['passed']) $bad('This order has not passed quality check yet.');
+            // Packed (supply and quality checks happen offline before this).
+            if ($o['kind'] !== 'grocery' || !in_array($o['status'], GF_PACKABLE, true)) $bad('This order has already been packed.');
             $set('PACKAGED', 'delivery');
+            gf_task($uid, 'delivery', $id, 'Order packed');
             $note = "Your $label is packaged.";
             break;
         case 'delivery:out':
@@ -666,7 +648,7 @@ function r_gf_work(): never
             $note = "Your $label was delivered. Rate each stage from your order page.";
             break;
         case 'supplier:supplied':
-            if ($o['kind'] !== 'grocery' || $o['supplied'] || !in_array($o['status'], ['PAID', 'GATHERING'], true)) $bad('This order does not need supplies now.');
+            if ($o['kind'] !== 'grocery' || $o['supplied'] || !in_array($o['status'], GF_PACKABLE, true)) $bad('This order does not need supplies now.');
             $staff['supplier'] = ['id' => $uid, 'name' => $u['full_name']];
             q('UPDATE gf_orders SET supplied = 1, staff = ? WHERE id = ?', [json_encode($staff), $id]);
             gf_task($uid, 'supplier', $id, 'Items supplied');

@@ -18,9 +18,9 @@ const ROLE_NAMES = [
     'customer' => 'Customer', 'rider' => 'Rider', 'merchant' => 'Merchant',
     'employee' => 'Employee', 'trainer' => 'Trainer', 'employer' => 'Employer', 'influencer' => 'Influencer', 'admin' => 'Administrator',
 ];
+// GreenFed staff. Supply and quality checks are done offline, so they are not roles in the app.
 const EMPLOYEE_TYPES = [
-    'nutritionist' => 'Nutritionist', 'supply_manager' => 'Supply manager',
-    'quality_assurance' => 'Quality assurance', 'packaging_delivery' => 'Packaging & delivery',
+    'nutritionist' => 'Nutritionist', 'packaging_delivery' => 'Packaging & delivery',
     'health_specialist' => 'Health specialist', 'supplier' => 'Supplier',
 ];
 const VEHICLE_TYPES = ['motorcycle', 'bicycle', 'car', 'van', 'truck'];
