@@ -39,6 +39,8 @@ function flw_cfg(): ?array
     if ($key === '') return null;
     return [
         'key' => $key,
+        // Test keys (FLWSECK_TEST-...): Flutterwave's test mode only accepts its own test bank accounts.
+        'test' => str_starts_with(strtoupper($key), 'FLWSECK_TEST'),
         'hash' => (string) ($c['webhook_hash'] ?? ''),
         'commission' => max(0.0, min(50.0, (float) ($c['commission_percent'] ?? 5))),
         'threshold' => max(0, (int) ($c['fee_split_above'] ?? 20000)),
@@ -127,30 +129,67 @@ function flw_price(int $base): array
 /** A Flutterwave subaccount for a bank account (created the first time it is needed). Null if the bank isn't supported. */
 function flw_subaccount(string $owner, string $bankName, string $acct, string $business, string $email, string $phone): ?string
 {
+    $GLOBALS['flw_sub_why'] = '';
+    $c = flw_cfg();
     $code = flw_bank_code($bankName);
     $acct = preg_replace('/\D/', '', $acct) ?? '';
-    if (!$code || strlen($acct) !== 10) return null;
-    $have = row('SELECT * FROM flw_subaccounts WHERE owner = ?', [$owner]);
-    if ($have && $have['bank_code'] === $code && $have['account_number'] === $acct) return $have['subaccount_id'];
-    $r = flw_http('POST', 'subaccounts', ['account_bank' => $code, 'account_number' => $acct, 'business_name' => mb_substr($business ?: 'Rehohub seller', 0, 100),
-        'business_email' => $email, 'business_mobile' => preg_replace('/[^0-9+]/', '', $phone) ?: '08000000000', 'country' => 'NG',
-        'split_type' => 'flat', 'split_value' => 0]);
-    $id = (string) ($r['data']['subaccount_id'] ?? '');
-    if ($id === '') {
-        // Already registered with Flutterwave (e.g. the details were saved again): find it.
-        $list = flw_http('GET', 'subaccounts', null, ['account_bank' => $code, 'account_number' => $acct]);
-        foreach ((array) ($list['data'] ?? []) as $s) {
-            if (($s['account_number'] ?? '') === $acct && ($s['account_bank'] ?? '') === $code) {
-                $id = (string) $s['subaccount_id'];
-                $r = ['data' => $s];
-                break;
-            }
-        }
+    if (!$code) {
+        $GLOBALS['flw_sub_why'] = $bankName === '' ? 'No bank is saved in the store profile.' : "\"$bankName\" can't be paid online yet. Choose your bank from the list in your store profile.";
+        return null;
     }
-    if ($id === '') return null;
+    if (strlen($acct) !== 10) {
+        $GLOBALS['flw_sub_why'] = 'The account number in the store profile must have 10 digits.';
+        return null;
+    }
+    $key = ($c['test'] ? 'test:' : '') . $owner; // test-mode subaccounts are kept apart from live ones
+    $have = row('SELECT * FROM flw_subaccounts WHERE owner = ?', [$key]);
+    if ($have && $have['bank_code'] === $code && $have['account_number'] === $acct) return $have['subaccount_id'];
+    $make = function (string $bank, string $number) use ($business, $email, $phone): array {
+        $r = flw_http('POST', 'subaccounts', ['account_bank' => $bank, 'account_number' => $number, 'business_name' => mb_substr($business ?: 'Rehohub seller', 0, 100),
+            'business_email' => $email, 'business_mobile' => preg_replace('/[^0-9+]/', '', $phone) ?: '08000000000', 'country' => 'NG',
+            'split_type' => 'flat', 'split_value' => 0]);
+        if (!empty($r['data']['subaccount_id'])) return [(string) $r['data']['subaccount_id'], (string) ($r['data']['full_name'] ?? ''), ''];
+        // Already registered with Flutterwave (e.g. the details were saved again): find it.
+        $list = flw_http('GET', 'subaccounts', null, ['account_bank' => $bank, 'account_number' => $number]);
+        foreach ((array) ($list['data'] ?? []) as $x) {
+            if (($x['account_number'] ?? '') === $number && ($x['account_bank'] ?? '') === $bank) return [(string) $x['subaccount_id'], (string) ($x['full_name'] ?? ''), ''];
+        }
+        return ['', '', (string) ($r['message'] ?? 'No reply from Flutterwave')];
+    };
+    [$id, $name, $why] = $make($code, $acct);
+    if ($id === '' && $c['test']) {
+        // Test mode can't verify real bank accounts: use Flutterwave's test account so checkout can be tried.
+        [$id, $name] = $make('044', '0690000031');
+        $name = $id !== '' ? 'Flutterwave test account (test mode)' : '';
+    }
+    if ($id === '') {
+        $GLOBALS['flw_sub_why'] = "Flutterwave couldn't verify the bank account ($why). Check the bank and account number in the store profile.";
+        return null;
+    }
     q('REPLACE INTO flw_subaccounts (owner, subaccount_id, bank_code, account_number, account_name) VALUES (?, ?, ?, ?, ?)',
-        [$owner, $id, $code, $acct, mb_substr((string) ($r['data']['full_name'] ?? ''), 0, 120) ?: null]);
+        [$key, $id, $code, $acct, mb_substr($name, 0, 120) ?: null]);
+    q('DELETE FROM flw_subaccounts WHERE owner = ?', ['fail:' . $key]);
     return $id;
+}
+
+/** Tells the seller (or GreenFed's administrators) once a day why online payments can't reach their bank account. */
+function flw_sub_failed(string $owner, int $sellerId = 0): void
+{
+    $why = (string) ($GLOBALS['flw_sub_why'] ?? '');
+    $key = 'fail:' . (flw_cfg()['test'] ? 'test:' : '') . $owner;
+    $last = row('SELECT created_at FROM flw_subaccounts WHERE owner = ?', [$key]);
+    if ($last && strtotime($last['created_at'] . ' UTC') > time() - 86400) return;
+    q("REPLACE INTO flw_subaccounts (owner, subaccount_id, bank_code, account_number, account_name, created_at) VALUES (?, '', '', '', ?, ?)",
+        [$key, mb_substr($why, 0, 120), now_utc()]);
+    error_log("Flutterwave: no subaccount for $owner: $why");
+    $msg = "A buyer tried to pay you online, but AiPay can't send online payments to your bank account yet: $why Until it's fixed, buyers pay you by bank transfer.";
+    if ($sellerId) {
+        aipay_note($sellerId, $msg, 'pay');
+        aipay_mail($sellerId, 'Set up online payments for your AiPay store', $msg . "\n\nOpen AiPay → Settings → Store profile: " . site_url('products/aipay.html'));
+    } else {
+        $to = (string) (config()['admin_notify_email'] ?? '');
+        if ($to !== '' && valid_email($to)) send_mail($to, 'GreenFed online payments go to Rehohub for now', "GreenFed's bank account couldn't be linked to Flutterwave: $why\n\nOnline GreenFed payments are being settled to Rehohub's account until the GreenFed bank details (GreenFed → Prices and bank) are fixed.");
+    }
 }
 
 /**
@@ -167,7 +206,10 @@ function flw_target(string $purpose, int $id, array $u): array
             $s = row('SELECT s.*, u.email, u.phone FROM aipay_stores s JOIN users u ON u.id = s.user_id WHERE s.user_id = ?', [(int) $o['merchant_id']]);
             $sub = $s ? flw_subaccount('aipay:' . (int) $o['merchant_id'], (string) $s['bank_name'], (string) $s['account_number'], (string) $s['business_name'],
                 (string) $s['email'], (string) ($s['phone'] ?? '')) : null;
-            if (!$sub) fail(409, 'not_online', 'This store can only be paid by bank transfer for now.');
+            if (!$sub) {
+                flw_sub_failed('aipay:' . (int) $o['merchant_id'], (int) $o['merchant_id']);
+                fail(409, 'not_online', "This store can't take online payments yet, so please pay by bank transfer. We've let the seller know.");
+            }
             return ['base' => (int) $o['total'], 'title' => 'AiPay order #' . $o['code'], 'sub' => $sub,
                 'commission' => (int) round((int) $o['subtotal'] * flw_cfg()['commission'] / 100), 'back' => 'products/aipay.html#/orders'];
         case 'aipay_fee':
@@ -192,6 +234,7 @@ function flw_target(string $purpose, int $id, array $u): array
             if (!$o || !in_array($o['status'], ['AWAITING_PAYMENT', 'PAYMENT_SENT'], true)) fail(409, 'state', 'This order is not waiting for payment.');
             $b = gf_settings()['bank'];
             $sub = flw_subaccount('greenfed', $b['bank_name'], $b['account_number'], 'GreenFed', (string) (config()['admin_notify_email'] ?? 'info@rehohub.com'), '');
+            if (!$sub) flw_sub_failed('greenfed');
             return ['base' => (int) $o['total'], 'title' => 'GreenFed ' . ($o['kind'] === 'plan' ? 'meal plan' : 'grocery order') . ' #' . $o['id'],
                 'sub' => $sub, 'commission' => 0, 'back' => 'products/greenfed.html#/orders/' . (int) $o['id']];
     }

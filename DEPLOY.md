@@ -640,6 +640,12 @@ can be run from a browser.
 
 **Testing, then going live**
 
+- **Test keys and sellers' bank accounts.** Flutterwave's test mode only accepts its own test bank accounts, so
+  with `FLWSECK_TEST-...` keys the site links every store to Flutterwave's test account (Access Bank 0690000031)
+  so you can try checkout with any store. With live keys, each seller's real account is used. If Flutterwave
+  refuses a seller's account, buyers are asked to pay that store by transfer and the seller is told why (in
+  AiPay and by email, at most once a day) so they can fix their bank details.
+
 1. With the **test** keys, pay for an AiPay order, a review fee, an AiMove top-up and a GreenFed plan using
    Flutterwave's test cards (shown on Flutterwave's test checkout page). Each should come back with "Payment
    received" and update straight away.
