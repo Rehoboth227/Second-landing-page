@@ -1193,12 +1193,19 @@
     }
     // AiRise courses: trainers' courses waiting for review, published or sent back.
     $$("[data-airise]").forEach((x) => (x.hidden = !products.includes("airise")));
-    const C_ST = { review: "pending", published: "approved", changes: "rejected", draft: "pending" };
+    const C_ST = {
+      review: "pending",
+      published: "approved",
+      changes: "rejected",
+      draft: "pending",
+      builtin: "pending",
+    };
     const C_LABEL = {
       review: "waiting for review",
       published: "published",
       changes: "changes requested",
       draft: "draft",
+      builtin: "built-in outline",
     };
     const courseMsg = (m, bad) =>
       ($("[data-course-msg]").innerHTML = m ? `<div class="note ${bad ? "note--bad" : ""}">${esc(m)}</div>` : "");
@@ -1270,17 +1277,21 @@
                       .join(" · ")}</small></li>`,
                 )
                 .join("");
-              const acts = {
-                review: [
-                  ["publish", "Publish", "btn--ok"],
-                  ["changes", "Ask for changes", "btn--bad"],
-                ],
-                published: [["unpublish", "Take down", "btn--bad"]],
-              }[c.status];
+              const acts = (
+                c.series && !r.super
+                  ? {}
+                  : {
+                      review: [
+                        ["publish", "Publish", "btn--ok"],
+                        ["changes", "Ask for changes", "btn--bad"],
+                      ],
+                      published: c.series ? [] : [["unpublish", "Take down", "btn--bad"]],
+                    }
+              )[c.status];
               return `<article class="app-item"><div class="app-item__head"><div><b>${esc(c.title)}</b> · <span class="mute">${esc(c.trainer)} (${esc(c.email)})</span><br><small>${esc(d.track)} · ${esc(d.level)} · about ${d.hours} hours${c.submitted ? " · sent " + fmt(c.submitted) : ""}${c.status === "published" ? " · " + c.learners + " learners" : ""}</small></div><span class="st st--${C_ST[c.status]}">${C_LABEL[c.status]}</span></div>
-                <dl><dt>Price</dt><dd>${d.price > 0 ? `₦${Number(d.price).toLocaleString("en-NG")} (trainer gets 85%)` : "Free"}</dd><dt>Summary</dt><dd>${esc(d.summary)}</dd>${d.outcomes ? `<dt>Outcomes</dt><dd>${esc(d.outcomes)}</dd>` : ""}<dt>Skills</dt><dd>${esc(d.skills.join(", ") || "None")}</dd><dt>Cover</dt><dd>${d.cover ? link(d.cover) : "None"}</dd>
+                <dl><dt>Price</dt><dd>${c.series ? `Free (Rehohub course${c.status === "review" && !r.super ? "; a super administrator approves it" : ""})` : d.price > 0 ? `₦${Number(d.price).toLocaleString("en-NG")} (trainer gets 85%)` : "Free"}</dd><dt>Summary</dt><dd>${esc(d.summary)}</dd>${d.outcomes ? `<dt>Outcomes</dt><dd>${esc(d.outcomes)}</dd>` : ""}<dt>Skills</dt><dd>${esc(d.skills.join(", ") || "None")}</dd><dt>Cover</dt><dd>${d.cover ? link(d.cover) : "None"}</dd>
                 <dt>Lessons</dt><dd><ul style="margin:0;padding-left:18px">${lessons}</ul></dd><dt>Quiz</dt><dd>${qs ? `<ol style="margin:0;padding-left:18px">${qs}</ol>Pass mark ${d.pass}%` : "No quiz"}${d.scenario ? `<br>Scenario: ${esc(d.scenario)}` : ""}</dd>${c.note ? `<dt>Last note</dt><dd>${esc(c.note)}</dd>` : ""}</dl>
-                <div class="row"><a class="btn btn--sm btn--ghost" href="${esc(RH.url("products/airise/learn.html?course=t" + c.id))}" target="_blank" rel="noopener">Preview</a>${(
+                <div class="row"><a class="btn btn--sm btn--ghost" href="${esc(RH.url("products/airise/learn.html?course=" + (c.series ? c.id + (c.status === "builtin" ? "" : "&preview=1") : "t" + c.id)))}" target="_blank" rel="noopener">Preview</a>${(
                   acts || []
                 )
                   .map(
@@ -1350,7 +1361,7 @@
       try {
         const r = await RH.call("admin/airise/review", {
           method: "POST",
-          body: { id: +b.dataset.course, decision: k, note },
+          body: { id: /^\d+$/.test(b.dataset.course) ? +b.dataset.course : b.dataset.course, decision: k, note },
         });
         courseMsg(r.message);
         loadCourses();

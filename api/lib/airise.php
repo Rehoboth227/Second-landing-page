@@ -157,8 +157,10 @@ function air_public_course(array $c, bool $withLessons = true, bool $open = true
 function air_course_info(string $key, bool $publishedOnly = true): ?array
 {
     if (isset(AIR_SERIES[$key])) {
-        $l = air_series_lessons($key);
-        return ['title' => AIR_SERIES[$key][1], 'lessons' => $l, 'prefix' => AIR_SERIES[$key][0] === 10 ? 'AIR-H' : 'AIR-C' . AIR_SERIES[$key][0]];
+        $prefix = AIR_SERIES[$key][0] === 10 ? 'AIR-H' : 'AIR-C' . AIR_SERIES[$key][0];
+        // A version edited by the course owner and approved by a super administrator (api/lib/airise_series.php).
+        if ($live = air_series_live($key)) return ['title' => $live['title'], 'lessons' => air_trainer_lessons($live), 'prefix' => $prefix, 'data' => $live];
+        return ['title' => AIR_SERIES[$key][1], 'lessons' => air_series_lessons($key), 'prefix' => $prefix];
     }
     if (preg_match('/^t(\d{1,9})$/', $key, $m)) {
         $c = air_course_row((int) $m[1]);
@@ -215,6 +217,7 @@ function r_air_state(): never
     ], q("SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.status = 'published' ORDER BY c.published_at DESC LIMIT 200")->fetchAll());
     $out = [
         'roles' => $roles, 'done' => (object) $done, 'week' => $week, 'catalog' => $catalog,
+        'series' => (object) air_series_state(), 'seriesOwner' => air_is_series_owner($u),
         'owned' => array_map(fn ($r) => 't' . $r['course_id'], q('SELECT course_id FROM airise_purchases WHERE learner_id = ?', [$uid])->fetchAll()),
         'certs' => array_map(fn ($c) => ['course' => $c['course'], 'title' => $c['title'], 'number' => $c['number'], 'at' => $c['issued_at']],
             q('SELECT * FROM airise_certs WHERE user_id = ? ORDER BY issued_at', [$uid])->fetchAll()),
@@ -241,7 +244,16 @@ function r_air_state(): never
 function r_air_course(): never
 {
     [$u, $roles] = air_require('learner', 'trainer', 'admin');
-    $c = preg_match('/^t?(\d{1,9})$/', (string) ($_GET['id'] ?? ''), $m) ? air_course_row((int) $m[1]) : null;
+    $key = (string) ($_GET['id'] ?? '');
+    if (isset(AIR_SERIES[$key])) {
+        // A Rehohub course: the published version, or (for its owner and administrators) the draft with ?preview=1.
+        $r = air_series_row($key);
+        $may = air_is_series_owner($u) || in_array('admin', $roles, true);
+        $d = $may && !empty($_GET['preview']) && $r ? json_decode($r['data'], true) : air_series_live($key);
+        if (!$d) fail(404, 'not_found', 'This course uses the built-in outline.');
+        ok(['course' => air_series_public($key, $d) + ['status' => $d === air_series_live($key) ? 'published' : 'preview', 'online' => flw_on()]]);
+    }
+    $c = preg_match('/^t?(\d{1,9})$/', $key, $m) ? air_course_row((int) $m[1]) : null;
     $mayPreview = $c && ((int) $c['trainer_id'] === (int) $u['id'] || in_array('admin', $roles, true));
     if (!$c || ($c['status'] !== 'published' && !$mayPreview)) fail(404, 'not_found', 'This course is not available.');
     ok(['course' => air_public_course($c, true, air_course_open($c, (int) $u['id'], $roles)) + ['status' => $c['status'], 'online' => flw_on()]]);
@@ -269,7 +281,7 @@ function r_air_progress(): never
     $l = $info['lessons'][$i];
     if (!empty(input()['done'])) {
         // A trainer course's quiz is finished by passing it, not by ticking it.
-        if ($l['kind'] === 'quiz' && str_starts_with($key, 't')) fail(409, 'state', 'Pass the quiz to finish this step.');
+        if ($l['kind'] === 'quiz' && isset($info['data'])) fail(409, 'state', 'Pass the quiz to finish this step.');
         q('INSERT IGNORE INTO airise_progress (user_id, course, lesson, minutes, kind) VALUES (?, ?, ?, ?, ?)', [$uid, $key, $i, $l['min'], $l['kind']]);
     } else {
         q('DELETE FROM airise_progress WHERE user_id = ? AND course = ? AND lesson = ?', [$uid, $key, $i]);
@@ -424,9 +436,10 @@ function r_air_course_save(): never
 // ------------------------------------------------------------------ files (trainers and learners)
 function r_air_upload_start(): never
 {
-    [$u, $roles] = air_require('trainer', 'learner');
+    [$u, $roles] = air_require('trainer', 'learner', 'admin');
     $uid = (int) $u['id'];
     rate_limit('air-up:' . $uid, 200, 3600);
+    if (air_is_series_owner($u)) $roles[] = 'trainer'; // the course owner uploads files for Rehohub's own courses
     $cfg = air_cfg();
     $use = str_in('use', 10);
     if (!isset(AIR_USES[$use])) $use = 'lesson';
@@ -440,7 +453,7 @@ function r_air_upload_start(): never
 
 function r_air_upload_chunk(): never
 {
-    [$u] = air_require('trainer', 'learner');
+    [$u] = air_require('trainer', 'learner', 'admin');
     ok(up_chunk('airise_files', air_cfg()['dir'], (int) $u['id']));
 }
 
@@ -462,6 +475,9 @@ function r_air_file(): never
                 break;
             }
         }
+    }
+    if ($f && !$allowed && array_intersect(['learner', 'trainer'], $roles) && air_series_file_public((int) $f['id'])) {
+        $allowed = true; // a file in a published Rehohub course
     }
     if ($f && !$allowed && in_array('employer', $roles, true)) {
         $allowed = (bool) row("SELECT 1 FROM airise_docs d JOIN airise_profiles p ON p.user_id = d.user_id AND p.visible = 1
@@ -750,8 +766,9 @@ function r_air_admin_doc(): never
 // ------------------------------------------------------------------ administrators: review
 function r_air_admin_courses(): never
 {
-    air_require('admin');
+    [$u] = air_require('admin');
     $st = (string) ($_GET['status'] ?? 'review');
+    if ($st === 'series') ok(['items' => air_series_admin_items(), 'super' => is_super_admin((int) $u['id'])]);
     $where = in_array($st, ['review', 'published', 'changes', 'draft'], true) ? 'WHERE c.status = ?' : "WHERE c.status <> 'draft'";
     $rows = q("SELECT c.*, u.full_name trainer, u.email FROM airise_courses c JOIN users u ON u.id = c.trainer_id $where ORDER BY COALESCE(c.submitted_at, c.updated_at) DESC LIMIT 200",
         $where === 'WHERE c.status = ?' ? [$st] : [])->fetchAll();
@@ -763,6 +780,7 @@ function r_air_admin_courses(): never
 function r_air_admin_review(): never
 {
     [$u] = air_require('admin');
+    if (isset(AIR_SERIES[(string) (input()['id'] ?? '')])) air_series_review($u, (string) input()['id']);
     $c = air_course_row(int_in('id'));
     if (!$c) fail(404, 'not_found', 'Course not found.');
     if ((int) $c['trainer_id'] === (int) $u['id']) fail(403, 'forbidden', 'Another administrator must review your own course.');

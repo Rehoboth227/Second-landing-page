@@ -11,8 +11,84 @@
   const api = (path, body) => RH.call(path, body === undefined ? {} : { method: "POST", body });
   let mine = [];
   async function reload() {
-    mine = (await api("airise/state")).mine || [];
+    const st = await api("airise/state");
+    mine = st.mine || [];
     renderCourses();
+    if (st.seriesOwner) await loadSeries();
+  }
+
+  // ---------------------------------------------------------------- Rehohub's own courses (course owner only)
+  let series = [];
+  const S_STATUS = {
+    builtin: "Built-in outline",
+    draft: "Draft",
+    review: "Waiting for approval",
+    changes: "Changes requested",
+    published: "Published",
+  };
+  const isSeries = () => typeof editing === "string" && editing.startsWith("s:");
+  async function loadSeries() {
+    const r = await api("airise/series");
+    if (!r.editable) return;
+    series = r.items;
+    $("[data-series-box]").hidden = false;
+    $("[data-series-rows]").innerHTML = series
+      .map((c) => {
+        const st = c.status === "published" ? "published" : c.status === "builtin" ? "draft" : c.status;
+        const view = `<a class="btn btn--ghost btn--sm" href="learn.html?course=${esc(c.id)}${c.status !== "builtin" ? "&preview=1" : ""}">Preview</a>`;
+        const acts =
+          c.status === "review"
+            ? `<button class="btn btn--ghost btn--sm" type="button" data-s-withdraw="${esc(c.id)}">Withdraw</button>`
+            : `<button class="btn btn--ghost btn--sm" type="button" data-s-edit="${esc(c.id)}">Edit</button>${
+                ["draft", "changes"].includes(c.status)
+                  ? ` <button class="btn btn--ghost btn--sm" type="button" data-s-discard="${esc(c.id)}">Discard draft</button>`
+                  : ""
+              }`;
+        return `<tr>
+        <td><div class="who"><span class="avatar ${c.live ? "" : "avatar--soft"}">${c.n === 10 ? "RT" : "C" + c.n}</span><div><b>${esc(c.title)}</b><small>${c.live ? "Learners see your published version" : "Learners see the built-in outline"}</small>${c.status === "changes" && c.note ? `<small style="color:var(--red)">Super admin: ${esc(c.note)}</small>` : ""}</div></div></td>
+        <td><span class="status status--${st}">${S_STATUS[c.status]}</span></td>
+        <td>${c.learners || "—"}</td>
+        <td style="white-space:nowrap">${c.updated ? esc(fmtDay(c.updated)) : "—"}</td>
+        <td style="white-space:nowrap">${acts} ${view}</td>
+      </tr>`;
+      })
+      .join("");
+  }
+  document.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-s-edit]");
+    const wd = e.target.closest("[data-s-withdraw]");
+    const dc = e.target.closest("[data-s-discard]");
+    if (ed) {
+      const c = series.find((x) => x.id === ed.dataset.sEdit);
+      fill(c.data);
+      editing = "s:" + c.id;
+      syncSeries();
+      show("create");
+      step(0);
+      toast(c.status === "changes" ? "Make the changes, then send it again" : `Editing ${c.title}`);
+    }
+    if (wd || dc) {
+      if (dc && !confirm("Discard this draft? Learners keep the current version.")) return;
+      try {
+        const r = await api("airise/series", {
+          slug: (wd || dc).dataset[wd ? "sWithdraw" : "sDiscard"],
+          action: wd ? "withdraw" : "discard",
+        });
+        toast(r.message);
+        await loadSeries();
+      } catch (er) {
+        toast(er.message);
+      }
+    }
+  });
+  // Rehohub courses are always free: hide the price while editing one.
+  function syncSeries() {
+    const fs = form.pricing[0].closest("fieldset");
+    fs.style.display = isSeries() ? "none" : "";
+    if (isSeries()) form.pricing.value = "free";
+    syncPrice();
+    const sb = $("[data-submit]");
+    sb.innerHTML = isSeries() ? sb.dataset.label.replace("Submit for review", "Send for approval") : sb.dataset.label;
   }
 
   const toast = (msg) => {
@@ -138,7 +214,7 @@
     if (i === 0) {
       need(form.title, form.title.value.trim().length >= 5);
       need(form.summary, form.summary.value.trim().length >= 30);
-      need($('[name="skills"]', form), $$('[name="skills"]:checked', form).length > 0);
+      need($('[name="skills"]', form), isSeries() || $$('[name="skills"]:checked', form).length > 0);
       need(form.hours, Number(form.hours.value) > 0);
     }
     if (i === 1) {
@@ -496,6 +572,12 @@
       return null;
     }
     try {
+      if (isSeries()) {
+        const r = await api("airise/series", { slug: editing.slice(2), data: collect(), action });
+        await loadSeries();
+        toast(r.message);
+        return r;
+      }
       const r = await api("airise/course", { id: editing || 0, data: collect(), action });
       editing = r.id;
       await reload();
@@ -508,6 +590,7 @@
   }
   function resetForm() {
     editing = null;
+    syncSeries();
     form.reset();
     modWrap.innerHTML = "";
     addModule({ title: "", lessons: [{}, {}] });
@@ -542,6 +625,7 @@
   });
 
   // Start
+  $("[data-submit]").dataset.label = $("[data-submit]").innerHTML;
   addModule({ title: "", lessons: [{}, {}] });
   addQuestion();
   step(0);

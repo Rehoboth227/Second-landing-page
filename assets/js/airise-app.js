@@ -137,6 +137,7 @@
   // Lessons are built from each course's own structure: the self-assessment, one lesson per
   // letter of its model, then practice, the 90-day plan and the course quiz.
   function lessonsFor(c) {
+    if (c.liveLessons) return c.liveLessons; // a version edited by Rehohub and approved (airise/state "series")
     const per = Math.min(55, Math.max(20, Math.round((c.hours * 60 * 0.25) / c.steps.length / 5) * 5));
     const out = [
       {
@@ -232,6 +233,11 @@
   };
   async function loadState() {
     Object.assign(ST, await api("airise/state"));
+    // Rehohub's own courses that have an approved edited version: use its title, hours and lessons.
+    Object.entries(ST.series || {}).forEach(([slug, s]) => {
+      const c = COURSES.find((x) => x.slug === slug);
+      if (c) Object.assign(c, { title: s.title, hours: s.hours, ask: s.ask, able: s.able, liveLessons: s.lessons });
+    });
   }
   const fail = (e) => {
     const m = $("#main");
@@ -452,10 +458,29 @@
     const params = new URLSearchParams(location.search);
     const key = params.get("course") || "";
     const isT = /^t\d+$/.test(key);
-    Promise.all([loadState(), isT ? api("airise/course?id=" + key) : null]).then(
-      ([, r]) => player(isT ? fromTrainer(r.course) : COURSES.find((x) => x.slug === key) || COURSES[0]),
-      fail,
-    );
+    const preview = params.get("preview") === "1";
+    loadState()
+      .then(async () => {
+        if (isT) return player(fromTrainer((await api("airise/course?id=" + key)).course));
+        const base = COURSES.find((x) => x.slug === key) || COURSES[0];
+        // An edited Rehohub course (published, or the owner's draft with ?preview=1) plays like a built course.
+        if ((ST.series || {})[base.slug] || preview) {
+          const r = await api("airise/course?id=" + base.slug + (preview ? "&preview=1" : ""));
+          const t = fromTrainer(r.course);
+          return player({
+            ...base,
+            ...t,
+            key: base.slug,
+            slug: base.slug,
+            phase: base.phase,
+            model: base.model,
+            n: base.n,
+            trainer: null,
+          });
+        }
+        player(base);
+      })
+      .catch(fail);
   }
   // A trainer course in the same shape as a series course.
   function fromTrainer(t) {
@@ -473,7 +498,7 @@
   }
   function player(c) {
     const params = new URLSearchParams(location.search);
-    const T = !!c.trainer;
+    const T = !!c.lessonList; // built with the course builder (a trainer course, or an edited Rehohub course)
     const lessons = T ? c.lessonList : lessonsFor(c);
     const done = new Set(ST.done[c.slug] || []);
     let cur = params.has("lesson") ? Number(params.get("lesson")) : -1;
@@ -482,9 +507,9 @@
 
     document.title = `${c.title} | AiRise Learn`;
     $("[data-c-title]").textContent = c.title;
-    $("[data-c-sub]").textContent = T
+    $("[data-c-sub]").textContent = c.trainer
       ? `${c.track || "Course"} · ${c.level || ""} · by ${c.trainer}${c.status && c.status !== "published" ? " · preview (not published)" : ""}`
-      : `${PHASES[c.phase]} · Model: ${c.model === "HACK" ? "Idea, Plan, Build, Grow" : c.model}`;
+      : `${PHASES[c.phase]} · Model: ${c.model === "HACK" ? "Idea, Plan, Build, Grow" : c.model}${c.status === "preview" ? " · preview of your draft (not published)" : ""}`;
     $("[data-c-hours]").textContent = `About ${c.hours} ${c.n === 10 ? "days" : "hours"}`;
     $("[data-curr-title]").textContent = c.title;
 
@@ -663,7 +688,7 @@
           `<li>${ic("check")}<span><b>${T ? esc(s) : c.model === "HACK" ? s : c.model[i]}</b>${T || c.model === "HACK" ? "" : " · " + esc(s)}</span></li>`,
       )
       .join("");
-    $("[data-c-by]").innerHTML = T
+    $("[data-c-by]").innerHTML = c.trainer
       ? `<span class="avatar avatar--blue">${esc(initials(c.trainer))}</span><div><b>${esc(c.trainer)}</b><small>AiRise trainer</small></div>`
       : c.partner
         ? `<span class="avatar avatar--gold">RT</span><div><b>Rheti</b><small>Rehohub Training Institute · partner course</small></div>`
@@ -676,7 +701,7 @@
       if (heads[2]) heads[2].textContent = "Modules";
     }
 
-    const rel = T
+    const rel = c.trainer
       ? [...ST.catalog.filter((x) => x.id !== c.slug).map(trainerCard), ...COURSES.slice(0, 9)].slice(0, 3)
       : [
           ...COURSES.filter((x) => x.slug !== c.slug && (x.phase === c.phase || x.n === c.n + 1)),

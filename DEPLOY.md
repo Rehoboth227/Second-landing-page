@@ -741,6 +741,37 @@ No database change. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js
   `'trainer_share_percent' => 85,` to the `'airise'` section of the settings file.
 - AiRise's own series courses stay free.
 
+## Updating a site that is already live: Rehohub's own AiRise courses become editable (30 November 2026, 23:15 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-013-rehohub-courses.sql` (safe to run again).
+2. Upload `api/lib/airise_series.php` (new), `api/lib/airise.php`, `api/index.php`, `assets/js/airise-app.js`,
+   `assets/js/airise-trainer.js`, `assets/js/account.js`, `products/airise/trainer.html` and `account/admin.html`.
+3. Make sure the **rehohub@outlook.com** account exists and is an **AiRise administrator** (Admin console →
+   Invitations, product AiRise, role administrator). To use another account as the course owner, add
+   `'course_owner_email' => 'name@example.com',` to the `'airise'` section of the settings file.
+
+**How it works**
+
+- The nine Employability Skills Series courses and The Hack belong to the AiRise course owner
+  (rehohub@outlook.com). Signed in as that account, open **AiRise → Trainer studio**: a **Rehohub courses** list
+  shows all ten. **Edit** opens the course in the same course builder trainers use, filled with the current outline
+  (start-here activity, one lesson per letter of the model, practice and the 90-day plan). Change the title,
+  summary, modules and lessons, upload videos, documents or audio, add a cover and quiz questions, then **Send for
+  approval**. Rehohub courses are always free, so there is no price box.
+- **Only a super administrator approves.** In the admin console → **AiRise courses**, choose **Rehohub courses**,
+  check the lessons and quiz answers (Preview opens the draft as a learner would see it), then **Publish** or **Ask
+  for changes** (the owner is emailed either way). AiRise administrators can see the list but can't approve, and the
+  owner can't approve their own changes even if they are also a super administrator; another super administrator
+  must.
+- Until a version is approved, learners keep the current one (at first, the built-in outline). Saving another
+  draft later doesn't change what learners see; **Discard draft** goes back to the published version, and
+  **Withdraw** takes a course back from approval so it can be edited again.
+- Each course keeps its link (`learn.html?course=adaptability`), its certificate numbers (AIR-C1-…, AIR-H-… for The
+  Hack) and its place in career paths, suggestions and the portfolio score. Learners' finished lessons are kept by
+  position, so put new lessons at the end where you can.
+- The built-in "Course quiz" is a step learners tick. In an edited course, add quiz questions in the builder: they
+  are marked automatically and must be passed to finish the course and get the certificate.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

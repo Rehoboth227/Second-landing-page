@@ -62,6 +62,8 @@ return [
         'max_upload_mb'    => 500,
         'trainer_quota_mb' => 5000,
         'learner_quota_mb' => 200,      // space for each learner's portfolio documents
+        // The account that edits Rehohub's own courses (the series and The Hack); a super administrator approves.
+        'course_owner_email' => 'rehohub@outlook.com',
     ],
 
     // AiPay digital products (e-books, audiobooks) uploaded by sellers. Same idea as AiRise:
