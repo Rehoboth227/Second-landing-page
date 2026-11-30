@@ -58,7 +58,7 @@ function r_air_assessments(): never
             'done' => in_array($qi, $done[$slug] ?? [], true), 'started' => isset($done[$slug]), 'progress' => count($done[$slug] ?? []), 'of' => $qi + 1,
             'result' => null, 'last' => $last[$slug] ?? null];
     }
-    foreach (q("SELECT c.id, c.title, c.data, u.full_name FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.status = 'published'")->fetchAll() as $c) {
+    foreach (array_map('air_live_view', q('SELECT c.id, c.title, c.data, c.live, u.full_name FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.live IS NOT NULL')->fetchAll()) as $c) {
         $d = json_decode($c['data'], true) ?: [];
         if (empty($d['questions'])) continue;
         $key = 't' . $c['id'];
@@ -151,7 +151,7 @@ function r_air_cohorts(): never
     $uid = (int) $u['id'];
     $courses = [];
     foreach (AIR_SERIES as $slug => [$n, $title]) $courses[] = ['key' => $slug, 'title' => ($n <= 9 ? "Course $n: " : '') . $title];
-    foreach (q("SELECT id, title FROM airise_courses WHERE trainer_id = ? AND status = 'published'", [$uid])->fetchAll() as $c) $courses[] = ['key' => 't' . $c['id'], 'title' => $c['title'] . ' (your course)'];
+    foreach (array_map('air_live_view', q('SELECT id, title, data, live FROM airise_courses WHERE trainer_id = ? AND live IS NOT NULL', [$uid])->fetchAll()) as $c) $courses[] = ['key' => 't' . $c['id'], 'title' => $c['title'] . ' (your course)'];
     ok(['cohorts' => array_map(fn ($c) => air_cohort_out($c + ['trainer' => $u['full_name']], true), q('SELECT * FROM airise_cohorts WHERE trainer_id = ? ORDER BY archived, id DESC', [$uid])->fetchAll()),
         'courses' => $courses]);
 }
@@ -166,7 +166,7 @@ function r_air_cohorts_act(): never
     if ($action === 'create') {
         $course = str_in('course', 40);
         $info = air_course_info($course, false);
-        if (!$info || (isset($info['row']) && ((int) $info['row']['trainer_id'] !== $uid || $info['row']['status'] !== 'published'))) fail(422, 'invalid', 'Choose a course.');
+        if (!$info || (isset($info['row']) && ((int) $info['row']['trainer_id'] !== $uid || empty($info['row']['live'])))) fail(422, 'invalid', 'Choose a course.');
         $name = str_in('name', 100);
         if (mb_strlen($name) < 3) fail(422, 'invalid', 'Give the cohort a name, e.g. "Lagos Saturday class, January".', ['name' => 'Give the cohort a name.']);
         $starts = str_in('starts_on', 10);

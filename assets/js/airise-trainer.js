@@ -142,16 +142,30 @@
         .map((c) => {
           const d = c.data;
           const editable = c.status === "draft" || c.status === "changes";
+          // A published course can be edited; the edit goes back to AiRise and learners keep the approved version.
+          const acts = c.live
+            ? c.status === "published"
+              ? `<button class="btn btn--ghost btn--sm" type="button" data-edit="${c.id}">Edit</button> <a class="btn btn--ghost btn--sm" href="learn.html?course=t${c.id}">View</a>`
+              : c.status === "review"
+                ? `<button class="btn btn--ghost btn--sm" type="button" data-withdraw="${c.id}">Withdraw</button> <a class="btn btn--ghost btn--sm" href="learn.html?course=t${c.id}&preview=1">Preview edits</a>`
+                : `<button class="btn btn--ghost btn--sm" type="button" data-edit="${c.id}">Continue editing</button> <button class="btn btn--ghost btn--sm" type="button" data-discard="${c.id}">Discard edits</button>`
+            : editable
+              ? `<button class="btn btn--ghost btn--sm" type="button" data-edit="${c.id}">${c.status === "draft" ? "Continue" : "Make changes"}</button> <button class="btn btn--ghost btn--sm" type="button" data-del="${c.id}" aria-label="Delete draft ${esc(c.title)}">${ic("trash")}</button>`
+              : `<a class="btn btn--ghost btn--sm" href="learn.html?course=t${c.id}">Preview</a>`;
+          const liveNote =
+            c.live && c.status !== "published"
+              ? `<small style="color:var(--muted,#64748b)">Edits ${c.status === "review" ? "waiting for approval" : "not sent yet"}: learners still see the approved version</small>`
+              : "";
           return `<tr>
-        <td><div class="who"><span class="avatar ${c.status === "published" ? "" : "avatar--soft"}">${esc(c.title.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.title)}</b><small>${esc(d.track)} · ${d.modules.length} modules · ${c.lessons} lessons · ${d.price > 0 ? "₦" + Number(d.price).toLocaleString("en-NG") : "Free"}</small>${c.status === "changes" && c.note ? `<small style="color:var(--red)">AiRise: ${esc(c.note)}</small>` : ""}</div></div></td>
+        <td><div class="who"><span class="avatar ${c.status === "published" ? "" : "avatar--soft"}">${esc(c.title.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.title)}</b><small>${esc(d.track)} · ${d.modules.length} modules · ${c.lessons} lessons · ${d.price > 0 ? "₦" + Number(d.price).toLocaleString("en-NG") : "Free"}</small>${c.status === "changes" && c.note ? `<small style="color:var(--red)">AiRise: ${esc(c.note)}</small>` : ""}${liveNote}</div></div></td>
         <td>${(d.skills.length ? d.skills : ["Not mapped"])
           .slice(0, 2)
           .map((x) => `<span class="pill pill--navy">${esc(x)}</span>`)
           .join(" ")}</td>
-        <td><span class="status status--${c.status}">${STATUS[c.status]}</span></td>
+        <td><span class="status status--${c.status}">${c.live && c.status !== "published" ? (c.status === "review" ? "Edits in review" : c.status === "changes" ? "Changes requested" : "Published · editing") : STATUS[c.status]}</span></td>
         <td>${c.learners || "—"}</td>
         <td style="white-space:nowrap">${esc(fmtDay(c.updated))}</td>
-        <td style="white-space:nowrap">${editable ? `<button class="btn btn--ghost btn--sm" type="button" data-edit="${c.id}">${c.status === "draft" ? "Continue" : "Make changes"}</button> <button class="btn btn--ghost btn--sm" type="button" data-del="${c.id}" aria-label="Delete draft ${esc(c.title)}">${ic("trash")}</button>` : `<a class="btn btn--ghost btn--sm" href="learn.html?course=t${c.id}">${c.status === "published" ? "View" : "Preview"}</a>`}</td>
+        <td style="white-space:nowrap">${acts}</td>
       </tr>`;
         })
         .join("") ||
@@ -160,6 +174,22 @@
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-edit]");
     const del = e.target.closest("[data-del]");
+    const back = e.target.closest("[data-withdraw],[data-discard]");
+    if (back) {
+      const discard = !!back.dataset.discard;
+      if (discard && !confirm("Discard your edits? The approved version stays as it is.")) return;
+      try {
+        const r = await api("airise/course", {
+          id: +(back.dataset.discard || back.dataset.withdraw),
+          action: discard ? "discard" : "withdraw",
+        });
+        await reload();
+        toast(r.message);
+      } catch (er) {
+        toast(er.message);
+      }
+      return;
+    }
     if (del) {
       if (!confirm("Delete this draft? This cannot be undone.")) return;
       try {
@@ -177,7 +207,13 @@
       editing = c.id;
       show("create");
       step(0);
-      toast(c.status === "changes" ? "Make the changes, then submit again" : "Draft loaded");
+      toast(
+        c.status === "changes"
+          ? "Make the changes, then submit again"
+          : c.live
+            ? "Editing a published course: after you submit, AiRise approves the changes before learners see them"
+            : "Draft loaded",
+      );
     }
   });
 

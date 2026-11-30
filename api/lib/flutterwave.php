@@ -279,7 +279,7 @@ function flw_target(string $purpose, int $id, array $u): array
                 'back' => $j['source'] === 'aipay' ? 'products/aipay.html#/orders' : 'products/greenfed.html#/orders/' . (int) $j['source_id']];
         case 'airise_course':
             $c = air_course_row($id);
-            if (!$c || $c['status'] !== 'published' || air_course_price($c) < 1) fail(404, 'not_found', 'This course is not for sale.');
+            if (!$c || empty($c['live']) || air_course_price($c) < 1) fail(404, 'not_found', 'This course is not for sale.');
             if ((int) $c['trainer_id'] === $uid) fail(409, 'state', 'This is your own course.');
             if (air_owns($uid, $id)) fail(409, 'already', 'You already have this course.');
             $price = air_course_price($c);

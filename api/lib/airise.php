@@ -111,9 +111,23 @@ function air_series_lessons(string $slug): array
     return $out;
 }
 
-function air_course_row(int $id): ?array
+/**
+ * A trainer course. Learners always get the approved version ('live'); the trainer edits 'data', and an edit to a
+ * published course goes back to AiRise for approval while learners keep the approved version. $draft: the row as
+ * the trainer last saved it (for the trainer and reviewers).
+ */
+function air_course_row(int $id, bool $draft = false): ?array
 {
-    return row('SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.id = ?', [$id]);
+    $c = row('SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.id = ?', [$id]);
+    return $c && !$draft ? air_live_view($c) : $c;
+}
+
+/** The row as learners see it: the approved version's data and title, when there is one. */
+function air_live_view(array $c): array
+{
+    if (empty($c['live'])) return $c;
+    $d = json_decode($c['live'], true) ?: [];
+    return array_merge($c, ['data' => $c['live'], 'title' => (string) ($d['title'] ?? $c['title'])]);
 }
 
 /** A trainer course's lessons in order: every titled lesson, then the quiz if it has questions. */
@@ -164,7 +178,7 @@ function air_course_info(string $key, bool $publishedOnly = true): ?array
     }
     if (preg_match('/^t(\d{1,9})$/', $key, $m)) {
         $c = air_course_row((int) $m[1]);
-        if (!$c || ($publishedOnly && $c['status'] !== 'published')) return null;
+        if (!$c || ($publishedOnly && empty($c['live']))) return null;
         $d = json_decode($c['data'], true) ?: [];
         return ['title' => $c['title'], 'lessons' => air_trainer_lessons($d), 'prefix' => 'AIR-T' . $c['id'], 'data' => $d, 'row' => $c];
     }
@@ -214,7 +228,7 @@ function r_air_state(): never
     }
     $catalog = array_map(fn ($c) => air_public_course($c, false) + [
         'learners' => (int) row('SELECT COUNT(DISTINCT user_id) n FROM airise_progress WHERE course = ?', ['t' . $c['id']])['n'],
-    ], q("SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.status = 'published' ORDER BY c.published_at DESC LIMIT 200")->fetchAll());
+    ], array_map('air_live_view', q("SELECT c.*, u.full_name trainer FROM airise_courses c JOIN users u ON u.id = c.trainer_id WHERE c.live IS NOT NULL ORDER BY c.published_at DESC LIMIT 200")->fetchAll()));
     $out = [
         'roles' => $roles, 'done' => (object) $done, 'week' => $week, 'catalog' => $catalog,
         'series' => (object) air_series_state(), 'seriesOwner' => air_is_series_owner($u),
@@ -232,7 +246,7 @@ function r_air_state(): never
     if (in_array('trainer', $roles, true)) {
         $out['mine'] = array_map(function ($c) {
             $d = json_decode($c['data'], true) ?: [];
-            return ['id' => (int) $c['id'], 'title' => $c['title'], 'status' => $c['status'], 'note' => (string) $c['review_note'], 'data' => $d,
+            return ['id' => (int) $c['id'], 'title' => $c['title'], 'status' => $c['status'], 'note' => (string) $c['review_note'], 'data' => $d, 'live' => !empty($c['live']),
                 'updated' => $c['updated_at'], 'lessons' => count(array_filter(air_trainer_lessons($d), fn ($l) => $l['kind'] !== 'quiz')),
                 'learners' => (int) row('SELECT COUNT(DISTINCT user_id) n FROM airise_progress WHERE course = ?', ['t' . $c['id']])['n']];
         }, q('SELECT * FROM airise_courses WHERE trainer_id = ? ORDER BY updated_at DESC', [$uid])->fetchAll());
@@ -255,8 +269,10 @@ function r_air_course(): never
     }
     $c = preg_match('/^t?(\d{1,9})$/', $key, $m) ? air_course_row((int) $m[1]) : null;
     $mayPreview = $c && ((int) $c['trainer_id'] === (int) $u['id'] || in_array('admin', $roles, true));
-    if (!$c || ($c['status'] !== 'published' && !$mayPreview)) fail(404, 'not_found', 'This course is not available.');
-    ok(['course' => air_public_course($c, true, air_course_open($c, (int) $u['id'], $roles)) + ['status' => $c['status'], 'online' => flw_on()]]);
+    if (!$c || (empty($c['live']) && !$mayPreview)) fail(404, 'not_found', 'This course is not available.');
+    $preview = $mayPreview && (empty($c['live']) || !empty($_GET['preview']));
+    if ($preview) $c = air_course_row((int) $c['id'], true); // the trainer's latest draft
+    ok(['course' => air_public_course($c, true, air_course_open($c, (int) $u['id'], $roles)) + ['status' => $preview ? ($c['status'] === 'published' ? 'published' : 'preview') : 'published', 'online' => flw_on()]]);
 }
 
 // ------------------------------------------------------------------ learners
@@ -399,13 +415,26 @@ function r_air_course_save(): never
     $cur = $id ? row('SELECT * FROM airise_courses WHERE id = ? AND trainer_id = ?', [$id, $uid]) : null;
     if ($id && !$cur) fail(404, 'not_found', 'Course not found.');
     if (($in['action'] ?? '') === 'delete') {
-        if (!$cur || !in_array($cur['status'], ['draft', 'changes'], true)) fail(409, 'state', 'Only drafts can be deleted.');
+        if (!$cur || !in_array($cur['status'], ['draft', 'changes'], true) || $cur['live']) fail(409, 'state', 'Only drafts that were never published can be deleted.');
         q('DELETE FROM airise_courses WHERE id = ?', [$id]);
         ok(['message' => 'Draft deleted']);
     }
-    if ($cur && in_array($cur['status'], ['review', 'published'], true)) {
-        fail(409, 'state', $cur['status'] === 'review' ? 'This course is being reviewed. You can edit it again if AiRise asks for changes.' : 'Published courses cannot be edited here. Contact AiRise to change one.');
+    if (($in['action'] ?? '') === 'discard') {
+        // Drop the edits to a published course: back to the approved version.
+        if (!$cur || !$cur['live'] || $cur['status'] === 'published') fail(409, 'state', 'There are no edits to discard.');
+        $lv = json_decode($cur['live'], true) ?: [];
+        q("UPDATE airise_courses SET data = live, title = ?, status = 'published', review_note = NULL WHERE id = ?", [(string) ($lv['title'] ?? $cur['title']), $id]);
+        ok(['id' => $id, 'message' => 'Edits discarded. Learners keep the approved version.']);
     }
+    if (($in['action'] ?? '') === 'withdraw') {
+        if (!$cur || $cur['status'] !== 'review') fail(409, 'state', 'This course is not waiting for review.');
+        q("UPDATE airise_courses SET status = 'draft' WHERE id = ?", [$id]);
+        ok(['id' => $id, 'message' => 'Taken back from review. You can edit it again.']);
+    }
+    if ($cur && $cur['status'] === 'review') {
+        fail(409, 'state', 'This course is being reviewed. Withdraw it from review to edit it again.');
+    }
+    // Editing a published course starts a new draft; learners keep the approved version until AiRise approves the edit.
     $d = air_clean_course(is_array($in['data'] ?? null) ? $in['data'] : [], $uid);
     if ($d['title'] === '') fail(422, 'invalid', 'Give the course a title before saving.');
     $submit = ($in['action'] ?? '') === 'submit';
@@ -427,10 +456,14 @@ function r_air_course_save(): never
     if ($submit) {
         $to = (string) (config()['admin_notify_email'] ?? '');
         if ($to !== '' && valid_email($to)) {
-            send_mail($to, 'AiRise course to review', "{$u['full_name']} ({$u['email']}) sent \"{$d['title']}\" for review.\n\nReview it in the Rehohub admin console → AiRise courses: " . site_url('account/admin.html'));
+            $what = $cur && $cur['live'] ? 'changes to the published course' : '';
+            send_mail($to, $what ? 'AiRise course changes to review' : 'AiRise course to review', "{$u['full_name']} ({$u['email']}) sent " . ($what ? "$what " : '') . "\"{$d['title']}\" for review.\n\nReview it in the Rehohub admin console → AiRise courses: " . site_url('account/admin.html'));
         }
     }
-    ok(['id' => $id, 'message' => $submit ? 'Submitted for review. AiRise will reply within 5 working days.' : 'Draft saved']);
+    $live = $cur && $cur['live'];
+    ok(['id' => $id, 'message' => $submit
+        ? ($live ? 'Changes sent for review. Learners keep the current version until AiRise approves them (within 5 working days).' : 'Submitted for review. AiRise will reply within 5 working days.')
+        : ($live ? 'Draft saved. Learners still see the approved version; send it for review when ready.' : 'Draft saved')]);
 }
 
 // ------------------------------------------------------------------ files (trainers and learners)
@@ -468,7 +501,7 @@ function r_air_file(): never
     $allowed = $f && ((int) $f['owner_id'] === (int) $u['id'] || in_array('admin', $roles, true));
     if ($f && !$allowed && array_intersect(['learner', 'trainer'], $roles)) {
         $needle = '"id":' . (int) $f['id'] . ',';
-        foreach (q("SELECT * FROM airise_courses WHERE trainer_id = ? AND status = 'published'", [(int) $f['owner_id']])->fetchAll() as $c) {
+        foreach (array_map('air_live_view', q('SELECT * FROM airise_courses WHERE trainer_id = ? AND live IS NOT NULL', [(int) $f['owner_id']])->fetchAll()) as $c) {
             $cover = (int) ((json_decode($c['data'], true) ?: [])['cover']['id'] ?? 0) === (int) $f['id']; // the cover is the shop window
             if (str_contains($c['data'], $needle) && ($cover || air_course_open($c, (int) $u['id'], $roles))) {
                 $allowed = true; // free course, or a paid one this learner bought
@@ -585,7 +618,7 @@ function air_suggest(int $uid): array
             $add($slug, AIR_SERIES[$slug][1], 30 - $i * 5 + (isset($done[$slug]) ? 3 : 0), 'A key skill for ' . strtolower($career[0]));
         }
     }
-    foreach (q("SELECT id, title, data FROM airise_courses WHERE status = 'published' ORDER BY published_at DESC LIMIT 200")->fetchAll() as $c) {
+    foreach (array_map('air_live_view', q('SELECT id, title, data, live FROM airise_courses WHERE live IS NOT NULL ORDER BY published_at DESC LIMIT 200')->fetchAll()) as $c) {
         $d = json_decode($c['data'], true) ?: [];
         $hay = strtolower($c['title'] . ' ' . ($d['summary'] ?? '') . ' ' . ($d['track'] ?? '') . ' ' . implode(' ', $d['skills'] ?? []));
         $hit = array_values(array_filter($words, fn ($w) => $w !== '' && str_contains($hay, $w)));
@@ -774,29 +807,32 @@ function r_air_admin_courses(): never
         $where === 'WHERE c.status = ?' ? [$st] : [])->fetchAll();
     ok(['items' => array_map(fn ($c) => ['id' => (int) $c['id'], 'title' => $c['title'], 'status' => $c['status'], 'note' => (string) $c['review_note'],
         'trainer' => $c['trainer'], 'email' => $c['email'], 'submitted' => $c['submitted_at'], 'published' => $c['published_at'],
-        'data' => json_decode($c['data'], true) ?: [], 'learners' => (int) row('SELECT COUNT(DISTINCT user_id) n FROM airise_progress WHERE course = ?', ['t' . $c['id']])['n']], $rows)]);
+        'data' => json_decode($c['data'], true) ?: [], 'live' => !empty($c['live']), 'learners' => (int) row('SELECT COUNT(DISTINCT user_id) n FROM airise_progress WHERE course = ?', ['t' . $c['id']])['n']], $rows)]);
 }
 
 function r_air_admin_review(): never
 {
     [$u] = air_require('admin');
     if (isset(AIR_SERIES[(string) (input()['id'] ?? '')])) air_series_review($u, (string) input()['id']);
-    $c = air_course_row(int_in('id'));
+    $c = air_course_row(int_in('id'), true);
     if (!$c) fail(404, 'not_found', 'Course not found.');
+    $wasLive = !empty($c['live']);
     if ((int) $c['trainer_id'] === (int) $u['id']) fail(403, 'forbidden', 'Another administrator must review your own course.');
     $decision = str_in('decision', 12);
     $note = str_in('note', 500);
     if ($decision === 'publish') {
         if ($c['status'] !== 'review') fail(409, 'state', 'Only courses waiting for review can be published.');
-        q("UPDATE airise_courses SET status = 'published', published_at = ?, review_note = NULLIF(?, ''), reviewed_by = ? WHERE id = ?", [now_utc(), $note, (int) $u['id'], (int) $c['id']]);
-        $subject = 'Your AiRise course is published';
-        $body = "\"{$c['title']}\" is now live for AiRise learners." . ($note !== '' ? "\n\nNote from AiRise: $note" : '');
+        // The reviewed draft becomes the version learners see.
+        q("UPDATE airise_courses SET live = data, status = 'published', published_at = ?, review_note = NULLIF(?, ''), reviewed_by = ? WHERE id = ?", [now_utc(), $note, (int) $u['id'], (int) $c['id']]);
+        $subject = $wasLive ? 'Your AiRise course changes are approved' : 'Your AiRise course is published';
+        $body = "\"{$c['title']}\" is now live for AiRise learners" . ($wasLive ? ' with your changes.' : '.') . ($note !== '' ? "\n\nNote from AiRise: $note" : '');
     } elseif ($decision === 'changes' || $decision === 'unpublish') {
         if ($note === '') fail(422, 'invalid', 'Tell the trainer what to change.');
-        if (!in_array($c['status'], $decision === 'changes' ? ['review'] : ['published'], true)) fail(409, 'state', 'That course is not in the right state for this.');
-        q("UPDATE airise_courses SET status = 'changes', review_note = ?, reviewed_by = ? WHERE id = ?", [$note, (int) $u['id'], (int) $c['id']]);
+        if ($decision === 'changes' ? $c['status'] !== 'review' : !$wasLive) fail(409, 'state', 'That course is not in the right state for this.');
+        // Asking for changes to an edit leaves the approved version live; taking a course down removes it from learners.
+        q("UPDATE airise_courses SET status = 'changes', review_note = ?, reviewed_by = ?" . ($decision === 'unpublish' ? ', live = NULL' : '') . ' WHERE id = ?', [$note, (int) $u['id'], (int) $c['id']]);
         $subject = $decision === 'changes' ? 'Changes requested on your AiRise course' : 'Your AiRise course was taken down';
-        $body = "\"{$c['title']}\": $note\n\nEdit it and send it again from the trainer studio: " . site_url('products/airise/trainer.html');
+        $body = "\"{$c['title']}\": $note" . ($decision === 'changes' && $wasLive ? "\n\nLearners keep the approved version in the meantime." : '') . "\n\nEdit it and send it again from the trainer studio: " . site_url('products/airise/trainer.html');
     } else {
         fail(422, 'invalid', 'Unknown decision.');
     }

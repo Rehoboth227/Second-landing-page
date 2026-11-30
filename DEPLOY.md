@@ -772,6 +772,27 @@ No database change. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js
 - The built-in "Course quiz" is a step learners tick. In an edited course, add quiz questions in the builder: they
   are marked automatically and must be passed to finish the course and get the certificate.
 
+## Updating a site that is already live: trainers can edit published courses (30 November 2026, 23:45 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-014-course-edits.sql` (safe to run again). Courses that are
+   already published keep showing exactly as they are.
+2. Upload `api/lib/airise.php`, `api/lib/airise_hub.php`, `api/lib/flutterwave.php`, `assets/js/airise-app.js`,
+   `assets/js/airise-trainer.js` and `assets/js/account.js`.
+
+**How it works**
+
+- In the trainer studio, a published course now has an **Edit** button. The trainer changes anything (lessons,
+  files, quiz, price) and saves a draft; the list shows **Published · editing** and that learners still see the
+  approved version.
+- **Every edit must be approved again.** The trainer sends the edits for review; AiRise administrators see it as
+  **changes to a published course** in Admin console → AiRise courses, preview the new version, then **Approve
+  changes**, **Ask for changes** or **Take down**. Until the edits are approved, learners, buyers and certificates
+  keep using the approved version, and only files in that version can be opened by learners.
+- The trainer can **Withdraw** edits from review to keep working on them, or **Discard edits** to go back to the
+  approved version. A course that has been published can't be deleted; an administrator can take it down.
+- Learners who bought a paid course keep it after an edit, even if the price changes. Finished lessons are kept by
+  position, so trainers should add new lessons at the end where they can.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

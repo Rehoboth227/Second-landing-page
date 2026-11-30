@@ -652,6 +652,7 @@ CREATE TABLE IF NOT EXISTS airise_courses (
   trainer_id    INT UNSIGNED NOT NULL,
   title         VARCHAR(120) NOT NULL,
   data          MEDIUMTEXT   NOT NULL,          -- JSON: track, level, hours, summary, outcomes, skills, cover, modules, questions, scenario, pass
+  live          MEDIUMTEXT   NULL,              -- JSON: the approved version learners see (NULL: not published)
   status        VARCHAR(10)  NOT NULL DEFAULT 'draft',
   review_note   VARCHAR(500) NULL,
   reviewed_by   INT UNSIGNED NULL,

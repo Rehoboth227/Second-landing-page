@@ -461,7 +461,7 @@
     const preview = params.get("preview") === "1";
     loadState()
       .then(async () => {
-        if (isT) return player(fromTrainer((await api("airise/course?id=" + key)).course));
+        if (isT) return player(fromTrainer((await api("airise/course?id=" + key + (preview ? "&preview=1" : ""))).course));
         const base = COURSES.find((x) => x.slug === key) || COURSES[0];
         // An edited Rehohub course (published, or the owner's draft with ?preview=1) plays like a built course.
         if ((ST.series || {})[base.slug] || preview) {
