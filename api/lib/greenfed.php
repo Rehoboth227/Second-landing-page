@@ -133,6 +133,30 @@ function gf_item_out(array $it): array
         'neu' => (bool) $it['is_new'], 'active' => (bool) $it['active'], 'now' => gf_item_price($it)];
 }
 
+/*
+ * The grocery catalogue belongs to the GreenFed catalogue owner ('greenfed' => ['catalogue_owner_email' => ...],
+ * default rehohub@outlook.com), who must also be a GreenFed administrator. Each change (a new item, a new price,
+ * hiding an item...) waits for a super administrator, not the owner, to approve it; customers keep the current
+ * item until then. A new item stays hidden from customers until it is approved.
+ */
+function gf_cat_owner_email(): string
+{
+    return strtolower(trim((string) ((config()['greenfed'] ?? [])['catalogue_owner_email'] ?? 'rehohub@outlook.com')));
+}
+
+function gf_is_cat_owner(array $u): bool
+{
+    return strtolower((string) $u['email']) === gf_cat_owner_email();
+}
+
+/** An item for administrators: what customers see now, plus the change waiting for approval. */
+function gf_item_admin_out(array $it): array
+{
+    $d = $it['draft'] ? (json_decode($it['draft'], true) ?: null) : null;
+    return gf_item_out($it) + ['isNew' => !(int) $it['approved'], 'draft' => $d ? gf_item_out(array_merge($it, $d)) : null,
+        'dstatus' => (string) ($it['draft_status'] ?? ''), 'dnote' => (string) ($it['draft_note'] ?? ''), 'dby' => (int) ($it['draft_by'] ?? 0)];
+}
+
 function gf_ms(?string $t): ?int
 {
     return $t ? strtotime($t . ' UTC') * 1000 : null;
@@ -259,7 +283,9 @@ function r_gf_state(): never
         'prefs' => $prefs, 'leader' => $p['leader_at'] ? ['at' => gf_ms($p['leader_at'])] : null,
         'notes' => array_map(fn ($n) => ['id' => 'n' . $n['id'], 'cat' => $n['cat'], 't' => $n['title'], 's' => $n['body'], 'link' => $n['link'] ?: '#/home',
             'read' => (bool) $n['read_at'], 'at' => gf_ms($n['created_at'])], q('SELECT * FROM gf_notes WHERE user_id = ? ORDER BY id DESC LIMIT 80', [$uid])->fetchAll()),
-        'items' => array_map('gf_item_out', q('SELECT * FROM gf_items' . ($role === 'admin' ? '' : ' WHERE active = 1') . ' ORDER BY sort, name')->fetchAll()),
+        'items' => $role === 'admin'
+            ? array_map('gf_item_admin_out', q('SELECT * FROM gf_items ORDER BY sort, name')->fetchAll())
+            : array_map('gf_item_out', q('SELECT * FROM gf_items WHERE active = 1 AND approved = 1 ORDER BY sort, name')->fetchAll()),
         'communities' => gf_communities_out($uid, $admin),
     ];
     $out['posts'] = gf_posts_out($uid, $admin);
@@ -294,6 +320,7 @@ function r_gf_state(): never
                 q('SELECT * FROM gf_complaints WHERE user_id = ? ORDER BY id DESC', [$uid])->fetchAll()),
         ];
     } else {
+        $out['catalogue'] = ['owner' => gf_cat_owner_email(), 'isOwner' => gf_is_cat_owner($u), 'super' => is_super_admin($uid), 'me' => $uid];
         $out['orders'] = array_map(fn ($o) => gf_order_out($o, false), q('SELECT * FROM gf_orders ORDER BY id DESC LIMIT 300')->fetchAll());
         $staff = [];
         foreach (q("SELECT u.id, u.full_name, u.email, m.details, p.bank_name, p.bank_acct, p.bank_holder FROM memberships m JOIN users u ON u.id = m.user_id
@@ -763,6 +790,8 @@ function r_gf_admin(): never
             if (array_intersect(['bank_name', 'account_number'], array_keys($vals))) $msg = 'Saved.' . flw_link_greenfed();
             break;
         case 'item':
+            // The catalogue owner proposes a change; a super administrator approves it (item_review).
+            if (!gf_is_cat_owner($u)) fail(403, 'forbidden', 'Only the GreenFed catalogue owner (' . gf_cat_owner_email() . ') can change grocery items. A super administrator approves each change.');
             $slug = preg_replace('/[^a-z0-9]/', '', strtolower(str_in('slug', 30))) ?: preg_replace('/[^a-z0-9]/', '', strtolower(str_in('name', 30)));
             $name = str_in('name', 80);
             $cat = str_in('cat', 20);
@@ -770,12 +799,57 @@ function r_gf_admin(): never
             if ($slug === '' || mb_strlen($name) < 2) fail(422, 'invalid', 'Enter the item name.');
             if (!in_array($cat, GF_CATS, true)) fail(422, 'invalid', 'Choose a category.');
             if ($price < 1 || $price > 10000000) fail(422, 'invalid', 'Enter the price in naira.');
-            q('INSERT INTO gf_items (slug, name, cat, price, unit, allergens, discount, popular, is_new, active, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 999)
-               ON DUPLICATE KEY UPDATE name = VALUES(name), cat = VALUES(cat), price = VALUES(price), unit = VALUES(unit), allergens = VALUES(allergens),
-               discount = VALUES(discount), popular = VALUES(popular), is_new = VALUES(is_new), active = VALUES(active)', [
-                $slug, $name, $cat, $price, str_in('unit', 30) ?: '1 pc', implode(',', gf_list($in['allergens'] ?? [], GF_ALLERGENS)) ?: null,
-                max(0, min(90, int_in('discount'))), !empty($in['popular']) ? 1 : 0, !empty($in['new']) ? 1 : 0, array_key_exists('active', $in) && !$in['active'] ? 0 : 1,
-            ]);
+            $d = ['name' => $name, 'cat' => $cat, 'price' => $price, 'unit' => str_in('unit', 30) ?: '1 pc',
+                'allergens' => implode(',', gf_list($in['allergens'] ?? [], GF_ALLERGENS)) ?: null, 'discount' => max(0, min(90, int_in('discount'))),
+                'popular' => !empty($in['popular']) ? 1 : 0, 'is_new' => !empty($in['new']) ? 1 : 0, 'active' => array_key_exists('active', $in) && !$in['active'] ? 0 : 1];
+            $cur = row('SELECT * FROM gf_items WHERE slug = ?', [$slug]);
+            if (!$cur) {
+                // A new item: hidden from customers (approved = 0) until a super administrator approves it.
+                q("INSERT INTO gf_items (slug, name, cat, price, unit, allergens, discount, popular, is_new, active, sort, approved, draft, draft_status, draft_by, draft_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 999, 0, ?, 'review', ?, ?)",
+                    [$slug, $name, $cat, $price, $d['unit'], $d['allergens'], $d['discount'], $d['popular'], $d['is_new'], json_encode($d), $aid, now_utc()]);
+            } else {
+                q("UPDATE gf_items SET draft = ?, draft_status = 'review', draft_note = NULL, draft_by = ?, draft_at = ? WHERE slug = ?", [json_encode($d), $aid, now_utc(), $slug]);
+            }
+            audit($aid, 'greenfed_item_proposed', null, ['item' => $slug] + $d);
+            $to = (string) (config()['admin_notify_email'] ?? '');
+            if ($to !== '' && valid_email($to)) {
+                send_mail($to, 'GreenFed item change to approve: ' . $name, "{$u['full_name']} ({$u['email']}) " . ($cur ? 'changed' : 'added') . " the GreenFed grocery item \"$name\" (NGN " . number_format($price) . ").\n\nA super administrator approves it in GreenFed → Prices and bank → Grocery items: " . site_url('products/greenfed.html'));
+            }
+            $msg = 'Sent to a super administrator for approval. Customers keep the current item until then.';
+            break;
+        case 'item_withdraw':
+            if (!gf_is_cat_owner($u)) fail(403, 'forbidden', 'Only the GreenFed catalogue owner can do that.');
+            $it = row('SELECT * FROM gf_items WHERE slug = ? AND draft IS NOT NULL', [str_in('slug', 30)]);
+            if (!$it) fail(404, 'not_found', 'No change waiting for that item.');
+            if (!(int) $it['approved']) q('DELETE FROM gf_items WHERE slug = ?', [$it['slug']]);
+            else q('UPDATE gf_items SET draft = NULL, draft_status = NULL, draft_note = NULL, draft_by = NULL, draft_at = NULL WHERE slug = ?', [$it['slug']]);
+            $msg = 'Change withdrawn.';
+            break;
+        case 'item_review':
+            if (!is_super_admin($aid)) fail(403, 'forbidden', 'Only a super administrator can approve grocery item changes.');
+            $it = row("SELECT * FROM gf_items WHERE slug = ? AND draft_status = 'review'", [str_in('slug', 30)]);
+            if (!$it) fail(404, 'not_found', 'No change waiting for that item.');
+            if ((int) $it['draft_by'] === $aid) fail(403, 'forbidden', 'Another super administrator must approve your own change.');
+            $decision = str_in('decision', 12);
+            $note = str_in('note', 300);
+            $d = json_decode((string) $it['draft'], true) ?: [];
+            if ($decision === 'approve') {
+                $cols = ['name', 'cat', 'price', 'unit', 'allergens', 'discount', 'popular', 'is_new', 'active'];
+                q('UPDATE gf_items SET ' . implode(', ', array_map(fn ($c) => "$c = ?", $cols)) . ', approved = 1, draft = NULL, draft_status = NULL, draft_note = NULL, draft_by = NULL, draft_at = NULL WHERE slug = ?',
+                    array_merge(array_map(fn ($c) => $d[$c] ?? $it[$c], $cols), [$it['slug']]));
+                $msg = 'Approved. Customers now see this item as changed.';
+            } elseif ($decision === 'changes') {
+                if ($note === '') fail(422, 'invalid', 'Say what to change.');
+                q("UPDATE gf_items SET draft_status = 'changes', draft_note = ? WHERE slug = ?", [$note, $it['slug']]);
+                $msg = 'Sent back to the catalogue owner.';
+            } else {
+                fail(422, 'invalid', 'Unknown decision.');
+            }
+            $o = row('SELECT email FROM users WHERE id = ?', [(int) $it['draft_by']]);
+            if ($o) send_mail($o['email'], $decision === 'approve' ? 'GreenFed item change approved' : 'Changes requested on a GreenFed item',
+                '"' . ($d['name'] ?? $it['name']) . '": ' . ($decision === 'approve' ? 'your change is now live for customers.' : $note) . ($note !== '' && $decision === 'approve' ? "\n\nNote: $note" : ''));
+            audit($aid, 'greenfed_item_' . $decision, (int) $it['draft_by'], ['item' => $it['slug']]);
             break;
         case 'pay_staff':
             $sid = int_in('user_id');

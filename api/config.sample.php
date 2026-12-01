@@ -57,6 +57,12 @@ return [
     //              '/home/YOUR_CPANEL_USERNAME/airise-files'. Leave '' to use public_html/api/storage/airise
     //              (blocked from direct download by api/storage/.htaccess).
     // max_upload_mb: largest single file. trainer_quota_mb: total space for each trainer.
+    // GreenFed: the account that owns the grocery catalogue (a GreenFed administrator); a super administrator
+    // approves each change it makes.
+    'greenfed' => [
+        'catalogue_owner_email' => 'rehohub@outlook.com',
+    ],
+
     'airise' => [
         'storage_dir'      => '',
         'max_upload_mb'    => 500,

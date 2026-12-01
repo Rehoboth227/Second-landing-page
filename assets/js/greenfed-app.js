@@ -57,6 +57,7 @@
   const CAT = Object.fromEntries(CATS.map(([n, i, t, c]) => [n, { i, t, c }]));
   // Grocery items and their naira prices come from the server (set by GreenFed administrators).
   let ITEMS = [];
+  let OWN = {}; // the catalogue owner and whether this administrator can approve (admin side only)
   const item = (id) => ITEMS.find((x) => x.id === id);
   const priceOf = (it) => it.now;
 
@@ -284,6 +285,8 @@
     S.staff = r.staff || [];
     S.complaints = r.complaints || [];
     S.leaders = r.leaders || [];
+    S.catalogue = r.catalogue || {};
+    OWN = S.catalogue;
     // Drop cart lines for items that are no longer sold.
     Object.keys(S.cart).forEach((id) => item(id) || delete S.cart[id]);
   }
@@ -1299,6 +1302,41 @@
       <section class="card"><h2 class="h">Community leader applications</h2>${S.leaders.length ? `<ul class="list">${S.leaders.map((l) => `<li><div class="grow"><b>${esc(l.name)}</b><small>${esc(l.email)} · applied ${fmtDate(l.at)}</small></div></li>`).join("")}</ul><p class="mute" style="font-size:13px">Check their licence, then invite them as a GreenFed health specialist from the Rehohub admin console.</p>` : `<p class="mute">No applications.</p>`}</section></div>`,
     };
   };
+  // The grocery catalogue: its owner proposes changes, a super administrator approves them (api/lib/greenfed.php).
+  const ITEM_FIELDS = [
+    ["name", "Name"],
+    ["cat", "Category"],
+    ["price", "Price", (v) => money(v)],
+    ["unit", "Unit"],
+    ["disc", "Discount", (v) => v + "%"],
+    ["al", "Contains", (v) => v.join(", ") || "nothing listed"],
+    ["active", "On sale", (v) => (v ? "yes" : "no")],
+  ];
+  function itemChange(it) {
+    if (!it.draft) return "";
+    const d = it.draft;
+    const rows = it.isNew
+      ? ["New item"]
+      : ITEM_FIELDS.filter(([k]) => JSON.stringify(d[k]) !== JSON.stringify(it[k])).map(
+          ([k, l, f = (v) => v]) => `${l}: ${esc(f(it[k]))} → <b>${esc(f(d[k]))}</b>`,
+        );
+    return `<br><small style="display:block;margin-top:4px">${rows.join("<br>") || "No visible change"}${it.dstatus === "changes" && it.dnote ? `<br><span style="color:var(--red,#b91c1c)">Super admin: ${esc(it.dnote)}</span>` : ""}</small>`;
+  }
+  function itemActs(it) {
+    const out = [];
+    if (OWN.isOwner) {
+      out.push(`<button class="btn btn--ghost btn--sm" data-act="item-edit" data-id="${it.id}">Edit</button>`);
+      if (it.draft)
+        out.push(
+          `<button class="btn btn--ghost btn--sm" data-act="item-withdraw" data-id="${it.id}">Withdraw</button>`,
+        );
+    }
+    if (OWN.super && it.dstatus === "review" && it.dby !== OWN.me) {
+      out.push(`<button class="btn btn--sm" data-act="item-approve" data-id="${it.id}">Approve</button>`);
+      out.push(`<button class="btn btn--ghost btn--sm" data-act="item-back" data-id="${it.id}">Send back</button>`);
+    }
+    return out.join(" ") || "—";
+  }
   V.settings = () => {
     const st = S.settings,
       b = st.bank || {};
@@ -1314,9 +1352,19 @@
         <label class="field"><span>GreenFed hub address</span><input class="inp" name="hub_address" value="${esc((st.hub || {}).address || "")}"></label>
         <div class="grid2"><label class="field"><span>State</span><input class="inp" name="hub_state" value="${esc((st.hub || {}).state || "Lagos")}"></label><label class="field"><span>Hub phone</span><input class="inp" name="hub_phone" value="${esc((st.hub || {}).phone || "")}"></label></div>
         <p class="mute" style="font-size:13px">New prices apply to new orders. Orders already placed keep their price.</p><p class="err" data-err hidden></p><button class="btn btn--sm" style="justify-self:start">Save</button></form>
-      <section class="card tbl"><div class="row row--sb wrap" style="padding:8px 0"><h2 class="h" style="margin:0">Grocery items</h2><button class="btn btn--sm" data-act="item-edit">${ic("plus")}Add item</button></div><table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Discount</th><th>Status</th><th><span class="sr-only">Edit</span></th></tr></thead><tbody>${ITEMS.map(
+      <section class="card tbl"><div class="row row--sb wrap" style="padding:8px 0"><h2 class="h" style="margin:0">Grocery items</h2>${OWN.isOwner ? `<button class="btn btn--sm" data-act="item-edit">${ic("plus")}Add item</button>` : ""}</div>
+      <p class="mute" style="font-size:13px;margin:0 0 8px">${OWN.isOwner ? "You own the catalogue. Each change you make waits for a super administrator to approve it; customers keep the current item until then." : `The catalogue belongs to ${esc(OWN.owner || "the catalogue owner")}. ${OWN.super ? "As a super administrator, you approve their changes here." : "A super administrator approves each change."}`}</p>
+      <table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Discount</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${ITEMS.map(
         (it) =>
-          `<tr><td><b>${esc(it.name)}</b><br><small class="mute">${esc(it.unit)}${it.al.length ? " · " + esc(it.al.join(", ")) : ""}</small></td><td>${esc(it.cat)}</td><td>${money(it.price)}${it.off ? `<br><small class="mute">now ${money(it.now)}</small>` : ""}</td><td>${it.disc ? it.disc + "%" : "—"}</td><td>${it.active ? chip("ACTIVE") : chip("DEACTIVATED").replace("Deactivated", "Hidden")}</td><td><button class="btn btn--ghost btn--sm" data-act="item-edit" data-id="${it.id}">Edit</button></td></tr>`,
+          `<tr><td><b>${esc(it.name)}</b><br><small class="mute">${esc(it.unit)}${it.al.length ? " · " + esc(it.al.join(", ")) : ""}</small>${itemChange(it)}</td><td>${esc(it.cat)}</td><td>${money(it.price)}${it.off ? `<br><small class="mute">now ${money(it.now)}</small>` : ""}</td><td>${it.disc ? it.disc + "%" : "—"}</td><td>${
+            it.dstatus === "review"
+              ? `<span class="st st--PAYMENT_SENT">${it.isNew ? "New · waiting for approval" : "Change waiting for approval"}</span>`
+              : it.dstatus === "changes"
+                ? `<span class="st st--CANCELLED">Changes requested</span>`
+                : it.active
+                  ? chip("ACTIVE")
+                  : chip("DEACTIVATED").replace("Deactivated", "Hidden")
+          }</td><td style="white-space:nowrap">${itemActs(it)}</td></tr>`,
       ).join("")}</tbody></table></section></div>
       <aside class="stack"><section class="card stack"><b>How customers pay</b><p class="mute" style="font-size:13px">Customers transfer to the account here and tell GreenFed they've paid. Confirm the money arrived from Overview → Payments to confirm. Staff only see an order after you confirm it.</p></section></aside></div>`,
     };
@@ -1361,7 +1409,8 @@
     );
   }
   function itemModal(id) {
-    const it = item(id) || {
+    const cur = item(id);
+    const it = (cur && cur.draft ? { ...cur.draft, id: cur.id } : cur) || {
       id: "",
       name: "",
       cat: "Veges",
@@ -1379,7 +1428,7 @@
       <label class="field"><span>Discount (%)</span><input class="inp" name="discount" type="number" min="0" max="90" value="${it.disc || 0}"></label>
       <fieldset class="field" style="border:0;padding:0;margin:0"><span>Contains</span><div class="checks">${ALLERGENS.map((a) => `<label><input type="checkbox" name="al" value="${a}" ${it.al.includes(a) ? "checked" : ""}><span>${a}</span></label>`).join("")}</div></fieldset>
       <div class="checks"><label><input type="checkbox" name="popular" ${it.pop ? "checked" : ""}><span>Popular</span></label><label><input type="checkbox" name="new" ${it.neu ? "checked" : ""}><span>What's new</span></label><label><input type="checkbox" name="active" ${it.active ? "checked" : ""}><span>On sale</span></label></div>
-      <p class="err" data-err hidden></p><div class="grid2"><button type="button" class="btn btn--ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`);
+      <p class="mute" style="font-size:13px;margin:0">A super administrator approves this change before customers see it.</p><p class="err" data-err hidden></p><div class="grid2"><button type="button" class="btn btn--ghost" data-close>Cancel</button><button class="btn">Send for approval</button></div></form>`);
   }
   function rejectModal(id) {
     modal(
@@ -1642,6 +1691,14 @@
     if (a === "close-complaint") act(api("greenfed/admin", { action: "resolve_complaint", id: +id }), "Resolved");
     if (a === "resolve") act(api("greenfed/admin", { action: "resolve_conflict", id: +id }), "Conflict resolved");
     if (a === "item-edit") itemModal(id);
+    if (a === "item-withdraw" && confirm("Withdraw this change? The item stays as customers see it now."))
+      act(api("greenfed/admin", { action: "item_withdraw", slug: id }));
+    if (a === "item-approve" && confirm("Approve this change? Customers see it straight away."))
+      act(api("greenfed/admin", { action: "item_review", slug: id, decision: "approve" }));
+    if (a === "item-back") {
+      const note = prompt("What should be changed? (the catalogue owner gets this by email)") || "";
+      if (note.trim()) act(api("greenfed/admin", { action: "item_review", slug: id, decision: "changes", note }));
+    }
     if (a === "am-pay") {
       const o = order(id);
       if (o && o.aimove) amPayModal(o);

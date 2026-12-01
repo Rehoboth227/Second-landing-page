@@ -368,6 +368,12 @@ CREATE TABLE IF NOT EXISTS gf_items (
   is_new     TINYINT(1)   NOT NULL DEFAULT 0,
   active     TINYINT(1)   NOT NULL DEFAULT 1,
   sort       SMALLINT     NOT NULL DEFAULT 0,
+  approved   TINYINT(1)   NOT NULL DEFAULT 1,  -- 0: a new item waiting for a super administrator
+  draft      TEXT         NULL,                -- JSON: the catalogue owner's change waiting for approval
+  draft_status VARCHAR(10) NULL,               -- review, changes
+  draft_note VARCHAR(300) NULL,
+  draft_by   INT UNSIGNED NULL,
+  draft_at   DATETIME     NULL,
   PRIMARY KEY (slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 INSERT IGNORE INTO gf_items (slug, name, cat, price, unit, allergens, discount, popular, is_new, sort) VALUES

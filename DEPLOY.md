@@ -818,6 +818,51 @@ No database change. Upload `api/lib/roles.php` (new), `api/index.php`, `assets/j
   that product's administrator. Once they've accepted, remove the old account's administrator role for that product
   with the ×.
 
+## Updating a site that is already live: GreenFed catalogue owner, landing page, and Rehohub on the home screen (2 December 2026, 00:30 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-015-greenfed-catalogue.sql` (safe to run again). Items on sale
+   stay exactly as they are.
+2. Upload these **new** files and folder: `manifest.json`, `sw.js` and `offline.html` (all three in the site's main
+   folder, next to `index.html`), `assets/js/rh-app.js`, and the folder `assets/img/app/` (the app icons).
+3. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js`.
+4. Upload **every `.html` page** again (the main folder, `account/`, `products/`, `products/airise/`, `services/`
+   and `services/rheti/`). Each page now links to the app icon and `rh-app.js`; `index.html` and
+   `services/havibank.html` also lose the store buttons.
+5. Make sure **rehohub@outlook.com** is a **GreenFed administrator**. To use another account as the catalogue owner,
+   add `'greenfed' => ['catalogue_owner_email' => 'name@example.com'],` to the settings file.
+
+**GreenFed's grocery catalogue belongs to rehohub@outlook.com**
+
+- Signed in as rehohub@outlook.com, open **GreenFed → Prices and bank → Grocery items**. **Edit** changes an item
+  (name, price, unit, discount, allergens, on sale or hidden) and **Add item** adds one; each change is **sent for
+  approval**.
+- A **super administrator** (not the owner) sees **Change waiting for approval** with exactly what changes
+  (e.g. "Price: ₦7,000 → ₦7,500") and presses **Approve** or **Send back** (with a note emailed to the owner). Until
+  then customers keep the current item, and a new item stays hidden and can't be ordered.
+- Other GreenFed administrators can see the catalogue but can no longer change items. Meal plan prices, the bank
+  account and the hub address are still set by GreenFed administrators on the same page.
+
+**Landing page**
+
+- The **NEW · AiPay, AiMove, AiRise & GreenFed are here** badge is gone.
+- The **App Store** and **Google Play** buttons are gone from all four products (and the Havibank page); **Open the
+  Web App** stays. The text now says the site can be added to the home screen instead of mentioning a mobile app.
+
+**Rehohub on the home screen (works like an app)**
+
+- After a few seconds on any page, phones show **Add Rehohub to your home screen**:
+  - **Android** (Chrome, Samsung Internet, Edge), and Chrome or Edge on a computer: an **Add** button opens the
+    phone's own install prompt.
+  - **iPhone and iPad** (Safari): short instructions: tap **Share**, then **Add to Home Screen**. Apple doesn't allow
+    a one-tap button.
+  - **Not now** hides it for 14 days; it never shows once Rehohub is on the home screen.
+- The home-screen icon is the Rehohub logo, and Rehohub opens full screen without the browser bar.
+- **Tapping the icon opens the last page used on that phone** (e.g. the GreenFed grocery screen), as long as there is
+  internet. Sign-in pages, one-time links and payment returns aren't remembered.
+- Pages always load fresh from the internet. A page already opened still shows if the connection drops, and other
+  pages show a friendly "You're offline" screen. Nothing from accounts or payments is ever stored on the phone.
+- This needs **https** (Step 7), which the site already uses.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

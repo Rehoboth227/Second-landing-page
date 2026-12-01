@@ -1,0 +1,46 @@
+{
+  "id": "./",
+  "name": "Rehohub",
+  "short_name": "Rehohub",
+  "description": "One hub. Endless services: AiPay, AiMove, GreenFed and AiRise in one account.",
+  "start_url": "./?source=app",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#1760BA",
+  "lang": "en-NG",
+  "categories": ["shopping", "business", "education", "food", "lifestyle"],
+  "icons": [
+    { "src": "assets/img/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/app/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/img/app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "AiPay",
+      "short_name": "AiPay",
+      "url": "products/aipay.html",
+      "icons": [{ "src": "assets/img/app/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "AiMove",
+      "short_name": "AiMove",
+      "url": "products/aimove.html",
+      "icons": [{ "src": "assets/img/app/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "GreenFed",
+      "short_name": "GreenFed",
+      "url": "products/greenfed.html",
+      "icons": [{ "src": "assets/img/app/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "AiRise",
+      "short_name": "AiRise",
+      "url": "products/airise/dashboard.html",
+      "icons": [{ "src": "assets/img/app/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
