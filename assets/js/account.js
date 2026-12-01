@@ -607,6 +607,10 @@
                   : m.role === "admin"
                     ? `<a class="btn btn--sm" href="admin.html">Admin console</a>`
                     : ""
+              }${
+                ["approved", "pending"].includes(m.status)
+                  ? `<button class="btn btn--sm btn--ghost" type="button" data-leave="${esc(m.product + ":" + m.role)}" data-label="${esc(label(m.product, m.role))}" data-pending="${m.status === "pending" ? 1 : ""}">${m.status === "pending" ? "Withdraw" : "Leave"}</button>`
+                  : ""
               }</div></li>`;
             })
             .join("")}</ul>`
@@ -781,6 +785,28 @@
     };
     const user = await needUser();
     draw(user);
+    // Leave one service or role (or withdraw an application); the rest of the account stays.
+    $("#roles").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-leave]");
+      if (!b) return;
+      const [product, role] = b.dataset.leave.split(":");
+      const ask = b.dataset.pending
+        ? `Withdraw your application for ${b.dataset.label}?`
+        : `Leave ${b.dataset.label}? You'll lose access to it, but your history is kept and you can join again later` +
+          (["rider", "merchant", "employee", "trainer", "employer", "admin"].includes(role)
+            ? " (it would need approval again)."
+            : ".");
+      if (!confirm(ask)) return;
+      b.disabled = true;
+      try {
+        const r = await RH.call("me/memberships/leave", { method: "POST", body: { product, role } });
+        draw(r.user);
+        toast(r.message);
+      } catch (x) {
+        toast(x.message);
+        b.disabled = false;
+      }
+    });
     $("#apply").addEventListener("change", (e) => e.target.name === "pick" && syncApply());
     $("#apply").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -1052,7 +1078,11 @@
               `<tr><td><b>${esc(u.full_name)}</b>${u.phone ? `<br><small class="mute">${esc(u.phone)}</small>` : ""}</td><td>${esc(u.email)}</td><td>${u.memberships
                 .map(
                   (m) =>
-                    `<span class="st st--${m.status}" style="margin:0 4px 4px 0">${esc(label(m.product, m.role))}</span>`,
+                    `<span class="st st--${m.status}" style="margin:0 4px 4px 0;display:inline-flex;align-items:center;gap:4px">${esc(label(m.product, m.role))}${
+                      Number(u.id) === Number(user.id)
+                        ? ""
+                        : `<button type="button" data-rm-role="${m.id}" data-who="${esc(u.full_name)}" data-label="${esc(label(m.product, m.role))}" aria-label="Remove ${esc(label(m.product, m.role))} from ${esc(u.full_name)}" title="Remove this role" style="border:0;background:none;cursor:pointer;font:inherit;font-weight:700;padding:0 2px;line-height:1;color:inherit">×</button>`
+                    }</span>`,
                 )
                 .join("")}</td><td>${fmt(u.created_at)}</td><td>${fmt(u.last_login_at)}</td><td>${
                 Number(u.id) === Number(user.id) || u.status === "pending_verification"
@@ -1074,6 +1104,25 @@
       }
     }
     $("#ufilters").addEventListener("submit", (e) => (e.preventDefault(), loadUsers()));
+    // Remove one role from someone without changing their account status.
+    $("#users").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-rm-role]");
+      if (!b) return;
+      if (!confirm(`Remove "${b.dataset.label}" from ${b.dataset.who}? The rest of their account stays as it is.`))
+        return;
+      const note = prompt("Reason (optional; sent to the person by email):") || "";
+      b.disabled = true;
+      try {
+        toast(
+          (await RH.call("admin/memberships/remove", { method: "POST", body: { id: +b.dataset.rmRole, note } }))
+            .message,
+        );
+        loadUsers();
+      } catch (x) {
+        toast(x.message);
+        b.disabled = false;
+      }
+    });
     $("#u-status").onchange = loadUsers;
     document.addEventListener("change", async (e) => {
       const s = e.target.closest("[data-ustatus]");

@@ -25,6 +25,7 @@ require __DIR__ . '/lib/flutterwave.php';
 require __DIR__ . '/lib/airise_recruit.php';
 require __DIR__ . '/lib/airise_paid.php';
 require __DIR__ . '/lib/airise_series.php';
+require __DIR__ . '/lib/roles.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -107,6 +108,7 @@ $routes = [
     'POST me/profile' => 'r_profile',
     'POST me/password' => 'r_password',
     'POST me/memberships' => 'r_apply',
+    'POST me/memberships/leave' => 'r_me_leave',
     'GET me/docs' => 'r_me_docs',
     'GET me/docs/file' => 'r_me_docs_file',
     'POST me/docs/start' => 'r_me_docs_start',
@@ -119,6 +121,7 @@ $routes = [
     'GET admin/payments' => 'r_admin_payments',
     'GET admin/memberships' => 'r_admin_memberships',
     'POST admin/memberships/decide' => 'r_admin_decide',
+    'POST admin/memberships/remove' => 'r_admin_member_remove',
     'GET admin/users' => 'r_admin_users',
     'POST admin/users/status' => 'r_admin_user_status',
     'GET admin/invites' => 'r_admin_invites',
@@ -758,7 +761,7 @@ function r_admin_users(): never
     $users = q("SELECT id, email, full_name, phone, status, email_verified_at, last_login_at, created_at
                 FROM users WHERE $where ORDER BY created_at DESC LIMIT 50 OFFSET " . ($page * 50), $params)->fetchAll();
     foreach ($users as &$x) {
-        $x['memberships'] = q('SELECT product, role, status FROM memberships WHERE user_id = ?', [(int) $x['id']])->fetchAll();
+        $x['memberships'] = q('SELECT id, product, role, status FROM memberships WHERE user_id = ?', [(int) $x['id']])->fetchAll();
     }
     ok(['items' => $users, 'page' => $page]);
 }

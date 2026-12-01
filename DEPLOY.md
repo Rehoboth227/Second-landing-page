@@ -793,6 +793,31 @@ No database change. Upload `api/lib/greenfed.php` and `assets/js/greenfed-app.js
 - Learners who bought a paid course keep it after an edit, even if the price changes. Finished lessons are kept by
   position, so trainers should add new lessons at the end where they can.
 
+## Updating a site that is already live: leaving a service, and removing a single role (1 December 2026, 00:50 WAT)
+
+No database change. Upload `api/lib/roles.php` (new), `api/index.php`, `assets/js/account.js` and
+`account/admin.html`.
+
+**How it works**
+
+- **Anyone can leave a service.** In **My account → Your products and roles**, each active role has a **Leave**
+  button (and a waiting application has **Withdraw**). The rest of the account stays as it is. Their history
+  (orders, deliveries, certificates, wallet) is kept, so if they join again it comes back; roles that need approval
+  are reviewed again. A role can't be left while it has unfinished work: open AiPay orders, AiMove deliveries on the
+  way, open GreenFed orders, or published AiRise courses. A suspended role can't be left (so a suspension can't be
+  got round by leaving and re-joining).
+- **A super administrator can remove one role** from anyone: Admin console → **Users**, then the **×** on that role.
+  The account status doesn't change and the person is emailed (with the reason, if you give one). Product
+  administrators can do the same for non-administrator roles in their own product. Administrator roles can only be
+  removed by a super administrator, you can't remove your own roles here (use My account → Leave), and the last super
+  administrator can't be removed. Every removal is in the Activity log.
+- **Example (rehohub@outlook.com):** to keep it as administrator of the four products only, remove AiPay shopper,
+  AiPay merchant, AiMove rider, GreenFed employee, AiRise trainer and AiRise employer with the ×. It stays the AiRise
+  course owner for Rehohub's own courses.
+- **Handing a product to its own administrator later:** Admin console → **Invitations**: invite the new person as
+  that product's administrator. Once they've accepted, remove the old account's administrator role for that product
+  with the ×.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your
