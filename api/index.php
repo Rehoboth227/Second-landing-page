@@ -26,6 +26,7 @@ require __DIR__ . '/lib/airise_recruit.php';
 require __DIR__ . '/lib/airise_paid.php';
 require __DIR__ . '/lib/airise_series.php';
 require __DIR__ . '/lib/roles.php';
+require __DIR__ . '/lib/app_clients.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -58,6 +59,7 @@ function explain_failure(Throwable $e): array
 }
 
 config();
+app_cors(); // Rehohub's phone apps only (api/lib/app_clients.php)
 if (!empty(config()['require_https']) && !is_https() && !is_dev()) {
     fail(403, 'https_required', 'Please use the secure (https) address.');
 }

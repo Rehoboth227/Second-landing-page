@@ -1,11 +1,45 @@
 /* Rehohub accounts: browser client shared by the account pages and the product apps.
-   It only talks to this site's own /api/ (same origin). The server decides who is signed in
-   and what each person may do; this file just asks it and shows the right screen. */
+   On the website it only talks to this site's own /api/ (same origin). Inside Rehohub's phone apps
+   (repo rehohub-apps), window.RH_APP = { api: "https://rehohub.com/api/", id: "com.rehohub.suite" } is set
+   first: then it calls that address and carries the sign-in as a token (api/lib/app_clients.php), because
+   apps can't use the website's cookie. The server decides who is signed in and what each person may do;
+   this file just asks it and shows the right screen. */
 (() => {
   "use strict";
   const script = document.currentScript;
   const ROOT = new URL("../../", script.src).href; // site root, works in a sub-folder too
-  const API = ROOT + "api/";
+  const APP = window.RH_APP && window.RH_APP.api && window.RH_APP.id ? window.RH_APP : null;
+  const API = APP ? APP.api : ROOT + "api/";
+  // The app's sign-in token (kept on the phone, in this app only).
+  const tokenStore = {
+    get() {
+      try {
+        return localStorage.getItem("rh-app-token") || "";
+      } catch (e) {
+        return "";
+      }
+    },
+    set(v) {
+      try {
+        if (v) localStorage.setItem("rh-app-token", v);
+      } catch (e) {
+        /* nothing to keep */
+      }
+    },
+  };
+  /** Headers and options that make a request work from the app (nothing changes on the website). */
+  function withApp(init) {
+    if (!APP) return init;
+    init.credentials = "omit";
+    init.headers["X-Rehohub-App"] = APP.id;
+    const t = tokenStore.get();
+    if (t) {
+      init.headers["Authorization"] = "Bearer " + t;
+      init.headers["X-Rehohub-Token"] = t; // many hosts drop Authorization
+    }
+    return init;
+  }
+  const keepToken = (res) => APP && tokenStore.set(res.headers.get("X-Rehohub-Session"));
   const PRODUCT_NAME = { aipay: "AiPay", aimove: "AiMove", greenfed: "GreenFed", airise: "AiRise", rehohub: "Rehohub" };
   const ROLE_NAME = {
     customer: "Customer",
@@ -76,10 +110,11 @@
     }
     let res;
     try {
-      res = await fetch(API + path, init);
+      res = await fetch(API + path, withApp(init));
     } catch (e) {
       throw new ApiError("We couldn't reach the server. Check your connection and try again.", "offline");
     }
+    keepToken(res);
     let data;
     try {
       data = await res.json();
@@ -92,6 +127,8 @@
       );
     }
     if (data.csrf) csrf = data.csrf;
+    // Google/Facebook sign-in finishes in the phone's browser, which can't hand it back to the app yet: hide it there.
+    if (APP && data.sign_in_with) data.sign_in_with = {};
     if ("user" in data && "csrf" in data) current = data; // only real session replies (product states also have a "user")
     if (!res.ok || !data.ok) {
       if (data.error === "csrf" && retry) {
@@ -108,13 +145,21 @@
     if (!csrf) await session(true);
     let res;
     try {
-      res = await fetch(API + path, {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { Accept: "application/json", "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf || "" },
-        body: blob,
-      });
+      res = await fetch(
+        API + path,
+        withApp({
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/octet-stream",
+            "X-CSRF-Token": csrf || "",
+          },
+          body: blob,
+        }),
+      );
+      keepToken(res);
     } catch (e) {
       throw new ApiError("The upload was interrupted. Check your connection and try again.", "offline");
     }
@@ -143,7 +188,20 @@
     return call("session");
   }
 
-  const url = (path) => ROOT + path;
+  // In the apps, links to server files (pictures, lesson videos, documents) go to rehohub.com with the token,
+  // because the phone's player can't send headers. Everything else is a page inside the app.
+  const url = (path) => {
+    if (!APP || !/^api\//.test(path)) return ROOT + path;
+    const t = tokenStore.get();
+    return (
+      API +
+      path.slice(4) +
+      (path.includes("?") ? "&" : "?") +
+      "rh_app_id=" +
+      encodeURIComponent(APP.id) +
+      (t ? "&rh_app=" + encodeURIComponent(t) : "")
+    );
+  };
 
   function here() {
     return location.pathname + location.search + location.hash;
@@ -327,7 +385,9 @@
             method: "POST",
             body: { purpose: opts.purpose, id: opts.id || 0, amount: amount || 0 },
           });
-          location.href = r.link;
+          // In the apps, Flutterwave opens in the phone's browser; the app refreshes when the person comes back.
+          if (APP && window.RH_APP.openExternal) window.RH_APP.openExternal(r.link);
+          else location.href = r.link;
         } catch (er) {
           e.target.disabled = false;
           e.target.textContent = "Continue to secure payment";
@@ -380,6 +440,7 @@
 
   window.RH = {
     payOnline,
+    app: APP ? APP.id : null,
     payOn: () => !!(current && current.pay_online), // online payment is switched on
     call,
     raw,

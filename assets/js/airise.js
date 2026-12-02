@@ -82,7 +82,9 @@
             : "<b>AiRise trainer course</b>";
       box.innerHTML = `<div class="ok">Checking ${esc(v)}…</div>`;
       try {
-        const res = await fetch(new URL("../../api/airise/cert?number=" + encodeURIComponent(v), location.href), {
+        // In the phone apps the server is rehohub.com, not this page's own address.
+        const base = window.RH_APP && window.RH_APP.api ? window.RH_APP.api : new URL("../../api/", location.href).href;
+        const res = await fetch(base + "airise/cert?number=" + encodeURIComponent(v), {
           headers: { Accept: "application/json" },
           cache: "no-store",
         });

@@ -82,6 +82,7 @@ function utc_plus(int $seconds): string
 function send(int $status, array $data): never
 {
     http_response_code($status);
+    if (function_exists('app_session_header')) app_session_header();
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -232,6 +233,8 @@ function start_session(): void
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
     session_name('rh_sess');
+    $app = function_exists('app_client') && app_client();
+    if ($app) app_session_prepare(); // phone apps: a token instead of the cookie (api/lib/app_clients.php)
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
@@ -241,7 +244,7 @@ function start_session(): void
     ]);
     session_start();
     $last = $_SESSION['last_seen'] ?? 0;
-    if ($last && time() - $last > SESSION_IDLE_SECONDS) {
+    if ($last && time() - $last > ($app ? APP_SESSION_SECONDS : SESSION_IDLE_SECONDS)) {
         $_SESSION = [];
         session_regenerate_id(true);
     }

@@ -863,6 +863,24 @@ No database change. Upload `api/lib/roles.php` (new), `api/index.php`, `assets/j
   pages show a friendly "You're offline" screen. Nothing from accounts or payments is ever stored on the phone.
 - This needs **https** (Step 7), which the site already uses.
 
+## Updating a site that is already live: sign-in for the phone apps (2 December 2026, 01:25 WAT)
+
+No database change. Upload `api/lib/app_clients.php` (new), `api/lib/core.php`, `api/index.php`,
+`assets/js/rh-auth.js` and `assets/js/airise.js`. Nothing changes for the website.
+
+**How it works**
+
+- The phone apps (repo **rehohub-apps**: Rehohub Suite, AiPay, AiMove, GreenFed, AiRise) use the same pages and the
+  same API as the website. Apps can't use the website's sign-in cookie, so they carry the sign-in as a token, sent
+  with every request. Signing out, changing the password or an administrator blocking the account ends it, as on
+  the website.
+- Only Rehohub's own apps can call the API this way (their app IDs, `com.rehohub.*`, and the apps' own addresses).
+  Other websites still can't call it.
+- An app stays signed in for 60 days of not being used (the website: 8 hours). App sign-ins are kept in
+  `api/storage/app-sessions/`, which the server creates; `api/storage` is already blocked from the web.
+- To allow another app address later (rarely needed), add `'app_origins' => ['https://example'],` to the settings
+  file.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your
