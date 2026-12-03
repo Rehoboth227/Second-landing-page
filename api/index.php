@@ -10,6 +10,11 @@
  */
 declare(strict_types=1);
 
+// Never show PHP warnings to visitors (they can reveal server paths); they go to the server error log instead.
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+error_reporting(E_ALL);
+
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/uploads.php';
 require __DIR__ . '/lib/aipay.php';
@@ -86,6 +91,10 @@ start_session();
 // Flutterwave's webhook comes from Flutterwave's servers, not a browser: it is checked with the secret hash instead.
 if ($method === 'POST' && $route !== 'pay/webhook') {
     require_csrf();
+    // A safety net on top of each action's own limit: at most this many changes per person (or, before signing in,
+    // per network address) in 10 minutes. Large uploads send 4 MB pieces, so a 500 MB video is 125 of them.
+    $who = !empty($_SESSION['uid']) ? 'u:' . (int) $_SESSION['uid'] : 'ip:' . client_ip();
+    rate_limit('post:' . $who, max(60, (int) (config()['post_limit_per_10min'] ?? 600)), 600);
 }
 
 $routes = [

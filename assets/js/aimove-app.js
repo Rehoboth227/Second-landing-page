@@ -1313,7 +1313,10 @@
       <p class="err" data-err hidden></p><div class="grid2"><button type="button" class="btn btn--ghost" data-close>Cancel</button><button class="btn">${withdraw && S.bank ? "Withdraw" : "Save account"}</button></div></form>`);
   }
   function downloadCsv(name, rows) {
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    // Text people typed (names, items) can't become a spreadsheet formula: a leading = + - @ is kept as text.
+    const csv = rows
+      .map((r) => r.map((c) => `"${String(c).replace(/^(?!-?\d+(\.\d+)?$)([=+\-@\t\r])/, "'$2").replace(/"/g, '""')}"`).join(","))
+      .join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
     a.download = name;

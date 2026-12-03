@@ -1,0 +1,35 @@
+# Rehohub website: rules for the whole site (Apache, as on cPanel).
+
+# No folder listings anywhere.
+Options -Indexes
+
+# Always use the secure address (https). Hosts behind a proxy send X-Forwarded-Proto.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+# Never serve notes, setup guides, database files, backups or hidden files (.git, .env ...).
+<FilesMatch "(?i)(\.(md|sql|log|bak|old|orig|swp|tmp|sh|ini|lock|dist|yml|yaml|env|sample|example)$|^\.|^(composer|package)(-lock)?\.json$)">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 (?i)/\.(git|svn|hg|env|vscode|idea)(/|$)
+
+# Security headers for every page and file. The API (api/) sends its own, stricter ones, so it is left alone here.
+<IfModule mod_headers.c>
+  <If "%{REQUEST_URI} !~ m#/api/#">
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), interest-cohort=()"
+    Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+  </If>
+  # Browsers remember to use https for a year (only sent over https).
+  Header always set Strict-Transport-Security "max-age=31536000" "expr=%{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https'"
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
+</IfModule>
+ServerSignature Off

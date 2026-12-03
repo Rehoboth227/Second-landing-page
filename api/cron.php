@@ -9,6 +9,8 @@
  */
 declare(strict_types=1);
 
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;

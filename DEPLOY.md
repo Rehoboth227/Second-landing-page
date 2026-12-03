@@ -881,6 +881,61 @@ No database change. Upload `api/lib/app_clients.php` (new), `api/lib/core.php`, 
 - To allow another app address later (rarely needed), add `'app_origins' => ['https://example'],` to the settings
   file.
 
+## Updating a site that is already live: security hardening (3 December 2026, 13:25 WAT)
+
+No database change.
+
+1. Upload the new files **`.htaccess`** and **`robots.txt`** into the site's main folder (next to `index.html`).
+   In cPanel's File Manager, turn on **Settings → Show Hidden Files** to see `.htaccess` (if one is already there,
+   keep a copy of it first, then replace it).
+2. Upload `api/index.php`, `api/cron.php`, `api/lib/greenfed.php`, `assets/js/aipay-app.js`,
+   `assets/js/aimove-app.js`, and **every `.html` page** again (each page now carries a security policy).
+3. Delete these unused files from the server if they are there: `assets/media/greenfed/greenfed-intro-no-voice.mp4`,
+   `assets/media/greenfed/greenfed-intro.jpg`, `assets/media/aimove/aimove-intro.jpg`,
+   `assets/media/airise/airise-intro.jpg`, `assets/img/logo-icon.svg`, `assets/img/rheti/the-hack-poster.jpg`,
+   `assets/img/rheti/founder-thinking.jpg`, `assets/img/rheti/the-hack-book.jpg`, `assets/img/rheti/applications.jpg`,
+   `assets/img/greenfed/hero-box.jpg`, `assets/img/greenfed/brand-board.jpg` and `assets/img/greenfed/box-*.jpg`.
+4. Then open `https://www.rehohub.com/DEPLOY.md` and `https://www.rehohub.com/assets/`: both should say
+   **Forbidden**. `http://www.rehohub.com` should switch to `https://`.
+
+**What changed**
+
+- **Private files can't be opened from a browser:** notes and guides (`.md`), database files (`.sql`), backups and
+  logs, hidden files (`.git`, `.env`, `.htaccess`) and the settings sample. Folders never list their files.
+- **Always https:** plain `http://` addresses move to `https://`, and browsers are told to remember that for a year.
+- **Security headers on every page:** no other site can frame Rehohub pages (protects against tricks that hide a
+  page under a fake button); browsers don't guess file types; addresses aren't leaked to other sites; camera and
+  location are only for Rehohub itself, and the microphone and payment features are off.
+- **A security policy in every page:** pages only run scripts from Rehohub itself and Google Maps, and load fonts from
+  Google Fonts. A script slipped in from anywhere else is blocked by the browser.
+- **PHP warnings are never shown to visitors**, whatever the hosting's setting; they go to the error log.
+- **A safety limit of 600 changes per person per 10 minutes** on top of each action's own limit (raise it with
+  `'post_limit_per_10min'` in the settings file if a busy staff account ever hits it).
+- **GreenFed:** posts in a private community can only be liked by its members.
+- **Spreadsheet downloads** (AiPay sales, AiMove deliveries and wallet): text that people typed can't run as a
+  formula in Excel.
+- Search engines are asked not to list the account area, admin console and API (`robots.txt`); the account pages
+  were already marked "don't index".
+- `.gitignore` now refuses settings files, keys and backups, so they can't be committed by mistake.
+
+**Do these in cPanel (once)**
+
+1. **Settings file permissions:** File Manager → `rehohub-config.php` (above `public_html`) → Permissions → **600**
+   (owner read and write only).
+2. **Database user:** cPanel → MySQL Databases → the website's database user needs only **SELECT, INSERT, UPDATE,
+   DELETE** (and **CREATE, ALTER, INDEX** only while running a migration). Give it a long random password.
+   **Remote MySQL** should list no hosts.
+3. **PHP:** Select PHP Version → **8.3** (or 8.2). In MultiPHP INI Editor, set `display_errors` to **Off**
+   and `expose_php` to **Off**.
+4. **SSL:** cPanel → SSL/TLS Status → make sure **AutoSSL** covers `rehohub.com` and `www.rehohub.com`.
+5. **Keys:** the Flutterwave keys pasted in chat earlier were regenerated? If not, regenerate them in Flutterwave
+   (Settings → API keys) and put the new ones in the settings file. Never paste keys in chats or emails.
+6. **Google Maps key:** in Google Cloud → Credentials, restrict the browser key to **Maps JavaScript API** and
+   **Places API**, and to the websites `https://www.rehohub.com/*` and `https://rehohub.com/*` (plus the app
+   addresses from the rehohub-apps README). The server key should be restricted to the server's IP address.
+7. **cPanel login:** turn on cPanel's two-factor authentication (Security → Two-Factor Authentication) and use a
+   long password; whoever controls cPanel controls the site.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

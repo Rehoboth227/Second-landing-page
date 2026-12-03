@@ -1,0 +1,6 @@
+# Search engines: index the public pages; the account area, admin console and API are not for search results.
+User-agent: *
+Disallow: /api/
+Disallow: /account/
+Disallow: /database/
+Disallow: /offline.html

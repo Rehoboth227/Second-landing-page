@@ -28,6 +28,10 @@ return [
     // Refuse to work over plain http (keep true once SSL is on).
     'require_https' => true,
 
+    // Safety limit: changes (form submissions, uploads, actions) per person in 10 minutes, on top of each
+    // action's own limit. Raise it only if busy staff accounts hit it.
+    'post_limit_per_10min' => 600,
+
     // How emails are sent.
     // 'mail'  = cPanel's built-in mailer (simplest; uses the From address below).
     // 'smtp'  = log in to your cPanel mailbox and send through it (better delivery).

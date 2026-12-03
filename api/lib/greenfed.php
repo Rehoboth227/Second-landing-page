@@ -969,7 +969,10 @@ function r_gf_post(): never
     }
     if ($kind === 'like') {
         $pid = (int) preg_replace('/\D/', '', str_in('id', 12));
-        if (!row('SELECT 1 FROM gf_posts WHERE id = ?', [$pid])) fail(404, 'not_found', 'Post not found.');
+        $lp = row('SELECT p.community_id, c.pub FROM gf_posts p JOIN gf_communities c ON c.id = p.community_id WHERE p.id = ?', [$pid]);
+        if (!$lp) fail(404, 'not_found', 'Post not found.');
+        // Posts in a private community can only be liked by its members (and health specialists).
+        if (!$lp['pub'] && !gf_member_of($uid, (int) $lp['community_id']) && !$isSpec) fail(403, 'forbidden', 'Join this community first.');
         row('SELECT 1 FROM gf_likes WHERE post_id = ? AND user_id = ?', [$pid, $uid]) ? q('DELETE FROM gf_likes WHERE post_id = ? AND user_id = ?', [$pid, $uid])
             : q('INSERT INTO gf_likes (post_id, user_id) VALUES (?, ?)', [$pid, $uid]);
         ok();

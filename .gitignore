@@ -4,3 +4,18 @@ node_modules/
 # Uploaded files (AiRise, AiPay, application documents): kept on the server only
 api/storage/*
 !api/storage/.htaccess
+
+# Private settings and keys: never commit them (the real settings file lives above public_html)
+api/config.php
+rehohub-config.php
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.sql.gz
+*.zip
+error_log
+*.log

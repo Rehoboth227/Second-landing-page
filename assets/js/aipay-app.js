@@ -1630,7 +1630,8 @@
     $("#st").addEventListener("change", (e) => ((SALES.status = e.target.value), (SALES.page = 1), draw()));
     $("#q").addEventListener("input", (e) => ((SALES.q = e.target.value), (SALES.page = 1), draw()));
     $("#dl").addEventListener("click", () => {
-      const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      // Text people typed (names, items) can't become a spreadsheet formula: a leading = + - @ is kept as text.
+      const cell = (v) => `"${String(v ?? "").replace(/^(?!-?\d+(\.\d+)?$)([=+\-@\t\r])/, "'$2").replace(/"/g, '""')}"`;
       const lines = [
         [
           "Order ID",
