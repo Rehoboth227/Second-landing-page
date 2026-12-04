@@ -940,6 +940,9 @@ No database change.
 
 1. phpMyAdmin → **SQL**: run `database/migrations-016-greenfed-pictures.sql` (safe to run again).
 2. Upload `api/lib/greenfed.php`, `api/index.php`, `assets/js/greenfed-app.js` and `assets/css/greenfed-app.css`.
+3. Upload the site's main **`.htaccess`** again (File Manager → Settings → Show Hidden Files). It now tells browsers to
+   check for a newer version of pages, scripts and styles on every visit, so changes show straight after an upload
+   instead of an old saved copy.
 
 **How it works**
 
