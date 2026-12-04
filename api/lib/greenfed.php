@@ -161,6 +161,16 @@ function r_gf_image_upload(): never
     ok(['id' => (int) db()->lastInsertId()]);
 }
 
+/** GET admin/greenfed/items: grocery item changes waiting for a super administrator (Admin console → Approvals). */
+function r_gf_admin_items(): never
+{
+    $u = require_super_admin();
+    $rows = q("SELECT i.*, u.full_name proposer, u.email proposer_email FROM gf_items i LEFT JOIN users u ON u.id = i.draft_by
+               WHERE i.draft IS NOT NULL ORDER BY i.draft_status = 'review' DESC, i.draft_at")->fetchAll();
+    ok(['me' => (int) $u['id'], 'items' => array_map(fn ($r) => gf_item_admin_out($r) + ['by' => (string) ($r['proposer'] ?? ''),
+        'byEmail' => (string) ($r['proposer_email'] ?? ''), 'at' => $r['draft_at']], $rows)]);
+}
+
 function r_gf_image(): never
 {
     $id = (int) ($_GET['id'] ?? 0);
@@ -858,7 +868,7 @@ function r_gf_admin(): never
             audit($aid, 'greenfed_item_proposed', null, ['item' => $slug] + $d);
             $to = (string) (config()['admin_notify_email'] ?? '');
             if ($to !== '' && valid_email($to)) {
-                send_mail($to, 'GreenFed item change to approve: ' . $name, "{$u['full_name']} ({$u['email']}) " . ($cur ? 'changed' : 'added') . " the GreenFed grocery item \"$name\" (NGN " . number_format($price) . ").\n\nA super administrator approves it in GreenFed → Prices and bank → Grocery items: " . site_url('products/greenfed.html'));
+                send_mail($to, 'GreenFed item change to approve: ' . $name, "{$u['full_name']} ({$u['email']}) " . ($cur ? 'changed' : 'added') . " the GreenFed grocery item \"$name\" (NGN " . number_format($price) . ").\n\nA super administrator approves it in the Rehohub admin console → Approvals: " . site_url('account/admin.html#approvals'));
             }
             $msg = 'Sent to a super administrator for approval. Customers keep the current item until then.';
             break;

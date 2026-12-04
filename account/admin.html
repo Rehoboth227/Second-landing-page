@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://rehohub.com https://www.rehohub.com; connect-src 'self' https://rehohub.com https://www.rehohub.com https://maps.googleapis.com; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://rehohub.com https://www.rehohub.com; connect-src 'self' https://rehohub.com https://www.rehohub.com https://maps.googleapis.com; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
@@ -59,6 +62,9 @@
         <button role="tab" data-tab="payments" aria-selected="false" data-pay hidden>
           Payments to confirm<span class="n" data-pay-n hidden>0</span>
         </button>
+        <button role="tab" data-tab="approvals" aria-selected="false" data-super hidden>
+          Approvals<span class="n" data-appr-n hidden>0</span>
+        </button>
         <button role="tab" data-tab="users" aria-selected="false" data-super hidden>Users</button>
         <button role="tab" data-tab="invites" aria-selected="false">Invitations</button>
         <button role="tab" data-tab="audit" aria-selected="false" data-super hidden>Activity log</button>
@@ -105,6 +111,16 @@
           <button class="btn btn--sm" type="submit">Search</button>
         </form>
         <div id="apps" style="display: grid; gap: 12px"></div>
+      </section>
+      <section class="card" data-panel="approvals" hidden aria-label="Approvals">
+        <h2 style="margin-top: 0">GreenFed grocery items</h2>
+        <p class="mute">
+          Changes the GreenFed catalogue owner made to grocery items (new items, prices, discounts, pictures, items
+          taken off sale). Customers keep seeing the current item until you approve. Rehohub's own AiRise courses are
+          approved under <b>AiRise courses → Rehohub courses</b>.
+        </p>
+        <div data-appr-msg></div>
+        <div id="approvals" style="display: grid; gap: 12px"></div>
       </section>
       <section class="card" data-panel="payments" hidden aria-label="Payments to confirm">
         <p class="mute">

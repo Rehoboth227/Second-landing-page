@@ -236,6 +236,7 @@ $routes = [
     'POST greenfed/admin' => 'r_gf_admin',
     'POST greenfed/image' => 'r_gf_image_upload',
     'GET greenfed/image' => 'r_gf_image',
+    'GET admin/greenfed/items' => 'r_gf_admin_items',
     'POST greenfed/community' => 'r_gf_community',
     'POST greenfed/post' => 'r_gf_post',
     'POST greenfed/misc' => 'r_gf_misc',

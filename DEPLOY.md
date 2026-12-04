@@ -956,6 +956,23 @@ No database change.
 - Only the catalogue owner can add pictures. Files are checked to be real pictures (SVG and other files are
   refused), up to 1.5 MB after shrinking.
 
+## Updating a site that is already live: GreenFed approvals in the Admin console (4 December 2026, 22:55 WAT)
+
+No database change. Upload `api/lib/greenfed.php`, `api/index.php`, `assets/js/account.js`,
+`assets/js/greenfed-app.js` and `account/admin.html`.
+
+**How it works**
+
+- Super administrators now have an **Approvals** tab in the Admin console, with the number waiting on it. It lists
+  every change the GreenFed catalogue owner made to grocery items: what it is now and what it becomes (price,
+  discount, name, unit, allergens, on sale, picture), who made it and when. **Approve** puts it live for customers;
+  **Send back** asks for changes (the owner is emailed the note). A super administrator doesn't need a GreenFed
+  role for this.
+- A super administrator can't approve a change they made themselves; another super administrator must.
+- Other GreenFed administrators still see the waiting changes in GreenFed (Prices and bank → Grocery items), with a
+  note that a super administrator approves them in Admin console → Approvals. They can't approve them.
+- The email to administrators about a new change now links straight to the Approvals tab.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

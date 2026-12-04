@@ -1346,6 +1346,8 @@
       out.push(`<button class="btn btn--sm" data-act="item-approve" data-id="${it.id}">Approve</button>`);
       out.push(`<button class="btn btn--ghost btn--sm" data-act="item-back" data-id="${it.id}">Send back</button>`);
     }
+    if (!out.length && it.dstatus === "review")
+      return `<small class="mute" style="white-space:normal;display:block;max-width:180px">A super administrator approves this in Admin console → Approvals</small>`;
     return out.join(" ") || "—";
   }
   V.settings = () => {

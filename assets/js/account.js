@@ -1490,7 +1490,86 @@
         b.disabled = false;
       }
     });
+    // Approvals (super administrators): GreenFed grocery item changes from the catalogue owner.
+    const naira0 = (n) => "₦" + Number(n || 0).toLocaleString("en-NG");
+    const gfPic = (id) =>
+      id
+        ? `<img src="${esc(RH.url("api/greenfed/image?id=" + id))}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line,#e5e7eb);vertical-align:middle">`
+        : `<span class="mute">none</span>`;
+    const GF_FIELDS = [
+      ["name", "Name", (v) => esc(v)],
+      ["cat", "Category", (v) => esc(v)],
+      ["unit", "Unit", (v) => esc(v)],
+      ["price", "Price", naira0],
+      ["disc", "Discount", (v) => (v || 0) + "%"],
+      ["al", "Contains", (v) => esc((v || []).join(", ") || "nothing listed")],
+      ["active", "On sale", (v) => (v ? "yes" : "no")],
+      ["img", "Picture", gfPic],
+    ];
+    const apprMsg = (m, bad) =>
+      ($("[data-appr-msg]").innerHTML = m ? `<div class="note ${bad ? "note--bad" : ""}">${esc(m)}</div>` : "");
+    async function loadApprovals() {
+      const box = $("#approvals");
+      if (!box || !user.super_admin) return;
+      try {
+        const r = await RH.call("admin/greenfed/items");
+        const waiting = r.items.filter((it) => it.dstatus === "review");
+        $("[data-appr-n]").textContent = waiting.length;
+        $("[data-appr-n]").hidden = !waiting.length;
+        box.innerHTML =
+          r.items
+            .map((it) => {
+              const d = it.draft || {};
+              const changed = it.isNew
+                ? GF_FIELDS.filter(([k]) => k !== "active").map(
+                    ([k, l, f]) => `<tr><td>${l}</td><td colspan="2"><b>${f(d[k])}</b></td></tr>`,
+                  )
+                : GF_FIELDS.filter(([k]) => JSON.stringify(d[k] ?? null) !== JSON.stringify(it[k] ?? null)).map(
+                    ([k, l, f]) => `<tr><td>${l}</td><td>${f(it[k])}</td><td>→ <b>${f(d[k])}</b></td></tr>`,
+                  );
+              const mine = it.dby === r.me;
+              const acts =
+                it.dstatus === "review"
+                  ? mine
+                    ? `<p class="mute" style="margin:0">You made this change: another super administrator must approve it.</p>`
+                    : `<button class="btn btn--sm btn--ok" data-gf-appr="${esc(it.id)}" data-d="approve" data-name="${esc(d.name || it.name)}">Approve</button><button class="btn btn--sm btn--bad" data-gf-appr="${esc(it.id)}" data-d="changes" data-name="${esc(d.name || it.name)}">Send back</button>`
+                  : `<p class="mute" style="margin:0">Sent back${it.dnote ? ": " + esc(it.dnote) : ""}. Waiting for the catalogue owner.</p>`;
+              return `<article class="app-item"><div class="app-item__head"><div><b>${esc(d.name || it.name)}</b> · <span class="mute">${it.isNew ? "new item" : "change"}</span><br><small>From ${esc(it.by || "the catalogue owner")}${it.byEmail ? " (" + esc(it.byEmail) + ")" : ""}${it.at ? " · " + fmt(it.at) : ""}</small></div><span class="st st--${it.dstatus === "review" ? "pending" : "rejected"}">${it.dstatus === "review" ? "waiting for approval" : "sent back"}</span></div>
+                <div class="tbl"><table><thead><tr><th></th><th>${it.isNew ? "New item" : "Now"}</th>${it.isNew ? "" : "<th>Change</th>"}</tr></thead><tbody>${changed.join("") || `<tr><td colspan="3" class="mute">No visible change</td></tr>`}</tbody></table></div>
+                <div class="row">${acts}</div></article>`;
+            })
+            .join("") || `<p class="mute">Nothing waiting. Changes the GreenFed catalogue owner makes show here.</p>`;
+      } catch (e) {
+        box.innerHTML = `<div class="note note--bad">${esc(e.message)}</div>`;
+      }
+    }
+    if ($("#approvals"))
+      $("#approvals").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-gf-appr]");
+        if (!b) return;
+        const decision = b.dataset.d;
+        let note = "";
+        if (decision === "approve") {
+          if (!confirm(`Approve the change to "${b.dataset.name}"? Customers see it straight away.`)) return;
+        } else {
+          note = prompt("What should the catalogue owner change? (they get this by email)") || "";
+          if (!note.trim()) return;
+        }
+        b.disabled = true;
+        try {
+          const r = await RH.call("greenfed/admin", {
+            method: "POST",
+            body: { action: "item_review", slug: b.dataset.gfAppr, decision, note },
+          });
+          apprMsg(r.message);
+          loadApprovals();
+        } catch (er) {
+          apprMsg(er.message, true);
+          b.disabled = false;
+        }
+      });
     const loaders = {
+      approvals: loadApprovals,
       apps: loadApps,
       users: loadUsers,
       invites: loadInvites,
@@ -1499,7 +1578,14 @@
       payments: loadPayments,
     };
     if (products.some((p) => PAY_PRODUCTS.includes(p))) loadPayments();
-    show(location.hash === "#payments" && products.some((p) => PAY_PRODUCTS.includes(p)) ? "payments" : "apps");
+    if (user.super_admin) loadApprovals(); // shows how many are waiting on the tab
+    show(
+      location.hash === "#approvals" && user.super_admin
+        ? "approvals"
+        : location.hash === "#payments" && products.some((p) => PAY_PRODUCTS.includes(p))
+          ? "payments"
+          : "apps",
+    );
   };
 
   if (P[page])
