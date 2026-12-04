@@ -130,7 +130,48 @@ function gf_item_out(array $it): array
 {
     return ['id' => $it['slug'], 'name' => $it['name'], 'cat' => $it['cat'], 'price' => (int) $it['price'], 'unit' => $it['unit'],
         'al' => gf_csv($it['allergens']), 'pop' => (bool) $it['popular'], 'off' => (int) $it['discount'] > 0, 'disc' => (int) $it['discount'],
-        'neu' => (bool) $it['is_new'], 'active' => (bool) $it['active'], 'now' => gf_item_price($it)];
+        'neu' => (bool) $it['is_new'], 'active' => (bool) $it['active'], 'now' => gf_item_price($it),
+        'img' => !empty($it['image_id']) ? (int) $it['image_id'] : null];
+}
+
+/*
+ * Product pictures. The catalogue owner uploads them (the screen shrinks them first, as AiPay does); a picture
+ * is part of the item change the super administrator approves, so customers only see it once approved.
+ * Pictures are public, like the grocery list itself.
+ */
+function r_gf_image_upload(): never
+{
+    [$u] = gf_require('admin');
+    if (!gf_is_cat_owner($u)) fail(403, 'forbidden', 'Only the GreenFed catalogue owner (' . gf_cat_owner_email() . ') can add product pictures.');
+    $uid = (int) $u['id'];
+    rate_limit('gf-image:' . $uid, 120, 3600);
+    $raw = file_get_contents('php://input', false, null, 0, 2200000) ?: '';
+    $body = json_decode($raw, true);
+    $data = is_array($body) ? (string) ($body['data'] ?? '') : '';
+    if (!preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$#', $data, $mm)) fail(422, 'invalid', 'Choose a JPG, PNG or WebP picture.');
+    $bin = base64_decode($mm[2], true);
+    if ($bin === false || strlen($bin) > 1500000) fail(422, 'invalid', 'That picture is too large. Use one under 1.5 MB.');
+    $info = @getimagesizefromstring($bin);
+    $allowed = [IMAGETYPE_JPEG => 'image/jpeg', IMAGETYPE_PNG => 'image/png', IMAGETYPE_WEBP => 'image/webp'];
+    if (!$info || !isset($allowed[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] > 5000 || $info[1] > 5000) {
+        fail(422, 'invalid', 'That file is not a picture we can use. Choose a JPG, PNG or WebP picture.');
+    }
+    if ((int) row('SELECT COUNT(*) n FROM gf_images')['n'] >= 3000) fail(422, 'invalid', 'The picture store is full. Contact Rehohub.');
+    q('INSERT INTO gf_images (uploaded_by, mime, data) VALUES (?, ?, ?)', [$uid, $allowed[$info[2]], $bin]);
+    ok(['id' => (int) db()->lastInsertId()]);
+}
+
+function r_gf_image(): never
+{
+    $id = (int) ($_GET['id'] ?? 0);
+    $r = $id > 0 ? row('SELECT mime, data FROM gf_images WHERE id = ?', [$id]) : null;
+    if (!$r || !in_array($r['mime'], ['image/jpeg', 'image/png', 'image/webp'], true)) fail(404, 'not_found', 'Not found.');
+    header('Content-Type: ' . $r['mime']);
+    header('Cache-Control: public, max-age=31536000, immutable');
+    header('Content-Disposition: inline');
+    header('Content-Length: ' . strlen($r['data']));
+    echo $r['data'];
+    exit;
 }
 
 /*
@@ -802,12 +843,15 @@ function r_gf_admin(): never
             $d = ['name' => $name, 'cat' => $cat, 'price' => $price, 'unit' => str_in('unit', 30) ?: '1 pc',
                 'allergens' => implode(',', gf_list($in['allergens'] ?? [], GF_ALLERGENS)) ?: null, 'discount' => max(0, min(90, int_in('discount'))),
                 'popular' => !empty($in['popular']) ? 1 : 0, 'is_new' => !empty($in['new']) ? 1 : 0, 'active' => array_key_exists('active', $in) && !$in['active'] ? 0 : 1];
+            $img = (int) ($in['image'] ?? 0); // 0: no picture
+            if ($img && !row('SELECT 1 FROM gf_images WHERE id = ?', [$img])) fail(422, 'invalid', 'Upload the picture again.');
+            $d['image_id'] = $img ?: null;
             $cur = row('SELECT * FROM gf_items WHERE slug = ?', [$slug]);
             if (!$cur) {
                 // A new item: hidden from customers (approved = 0) until a super administrator approves it.
-                q("INSERT INTO gf_items (slug, name, cat, price, unit, allergens, discount, popular, is_new, active, sort, approved, draft, draft_status, draft_by, draft_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 999, 0, ?, 'review', ?, ?)",
-                    [$slug, $name, $cat, $price, $d['unit'], $d['allergens'], $d['discount'], $d['popular'], $d['is_new'], json_encode($d), $aid, now_utc()]);
+                q("INSERT INTO gf_items (slug, name, cat, price, unit, allergens, discount, popular, is_new, active, sort, approved, image_id, draft, draft_status, draft_by, draft_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 999, 0, ?, ?, 'review', ?, ?)",
+                    [$slug, $name, $cat, $price, $d['unit'], $d['allergens'], $d['discount'], $d['popular'], $d['is_new'], $d['image_id'], json_encode($d), $aid, now_utc()]);
             } else {
                 q("UPDATE gf_items SET draft = ?, draft_status = 'review', draft_note = NULL, draft_by = ?, draft_at = ? WHERE slug = ?", [json_encode($d), $aid, now_utc(), $slug]);
             }
@@ -835,9 +879,9 @@ function r_gf_admin(): never
             $note = str_in('note', 300);
             $d = json_decode((string) $it['draft'], true) ?: [];
             if ($decision === 'approve') {
-                $cols = ['name', 'cat', 'price', 'unit', 'allergens', 'discount', 'popular', 'is_new', 'active'];
+                $cols = ['name', 'cat', 'price', 'unit', 'allergens', 'discount', 'popular', 'is_new', 'active', 'image_id'];
                 q('UPDATE gf_items SET ' . implode(', ', array_map(fn ($c) => "$c = ?", $cols)) . ', approved = 1, draft = NULL, draft_status = NULL, draft_note = NULL, draft_by = NULL, draft_at = NULL WHERE slug = ?',
-                    array_merge(array_map(fn ($c) => $d[$c] ?? $it[$c], $cols), [$it['slug']]));
+                    array_merge(array_map(fn ($c) => array_key_exists($c, $d) ? $d[$c] : $it[$c], $cols), [$it['slug']]));
                 $msg = 'Approved. Customers now see this item as changed.';
             } elseif ($decision === 'changes') {
                 if ($note === '') fail(422, 'invalid', 'Say what to change.');

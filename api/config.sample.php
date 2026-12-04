@@ -56,17 +56,17 @@ return [
         'browser_key' => '',
     ],
 
-    // AiRise course files (lesson videos, PDFs, slides, cover pictures) uploaded by trainers.
-    // storage_dir: a folder the website can write to. Best OUTSIDE public_html, e.g.
-    //              '/home/YOUR_CPANEL_USERNAME/airise-files'. Leave '' to use public_html/api/storage/airise
-    //              (blocked from direct download by api/storage/.htaccess).
-    // max_upload_mb: largest single file. trainer_quota_mb: total space for each trainer.
     // GreenFed: the account that owns the grocery catalogue (a GreenFed administrator); a super administrator
     // approves each change it makes.
     'greenfed' => [
         'catalogue_owner_email' => 'rehohub@outlook.com',
     ],
 
+    // AiRise course files (lesson videos, PDFs, slides, cover pictures) uploaded by trainers.
+    // storage_dir: a folder the website can write to. Best OUTSIDE public_html, e.g.
+    //              '/home/YOUR_CPANEL_USERNAME/airise-files'. Leave '' to use public_html/api/storage/airise
+    //              (blocked from direct download by api/storage/.htaccess).
+    // max_upload_mb: largest single file. trainer_quota_mb: total space for each trainer.
     'airise' => [
         'storage_dir'      => '',
         'max_upload_mb'    => 500,

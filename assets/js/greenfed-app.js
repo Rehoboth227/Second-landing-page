@@ -355,9 +355,12 @@
       e.hidden = !msg;
     }
   };
+  // A product's picture (approved by a super administrator), or its category icon when it has none.
+  const picUrl = (id) => RH.url("api/greenfed/image?id=" + id);
+  const pic = (it) => (it.img ? `<img src="${esc(picUrl(it.img))}" alt="" loading="lazy">` : ic(CAT[it.cat].i));
   const art = (it, size) => {
     const c = CAT[it.cat];
-    return `<div class="prod__art" style="--tint:${c.t};--ink2:${c.c}${size ? ";aspect-ratio:1;width:" + size + "px;margin:0" : ""}">${ic(c.i)}</div>`;
+    return `<div class="prod__art${it.img ? " prod__art--pic" : ""}" style="--tint:${c.t};--ink2:${c.c}${size ? ";aspect-ratio:1;width:" + size + "px;margin:0" : ""}">${pic(it)}</div>`;
   };
 
   function timeline(o) {
@@ -858,7 +861,7 @@
   };
   function prodCard(it) {
     const q = S.cart[it.id] || 0;
-    return `<article class="prod" data-q="${esc((it.name + " " + it.cat).toLowerCase())}"><div class="prod__art" style="--tint:${CAT[it.cat].t};--ink2:${CAT[it.cat].c}">${ic(CAT[it.cat].i)}${it.off ? `<span class="prod__off">−${it.disc}%</span>` : ""}</div>
+    return `<article class="prod" data-q="${esc((it.name + " " + it.cat).toLowerCase())}"><div class="prod__art${it.img ? " prod__art--pic" : ""}" style="--tint:${CAT[it.cat].t};--ink2:${CAT[it.cat].c}">${pic(it)}${it.off ? `<span class="prod__off">−${it.disc}%</span>` : ""}</div>
       <button class="fav" data-act="fav" data-id="${it.id}" aria-pressed="${S.favs.includes(it.id)}" aria-label="Favourite ${esc(it.name)}">${ic("heart")}</button>
       <b>${esc(it.name)}</b><small>${esc(it.unit)}${it.al.length ? " · contains " + esc(it.al.join(", ").toLowerCase()) : ""}</small>
       <div class="prod__row"><span class="price">${money(priceOf(it))}${it.off ? `<s>${money(it.price)}</s>` : ""}</span>${q ? `<span class="qty"><button data-act="qty" data-id="${it.id}" data-d="-1" aria-label="Remove one">−</button><b>${q}</b><button data-act="qty" data-id="${it.id}" data-d="1" aria-label="Add one">+</button></span>` : `<button class="addbtn" data-act="qty" data-id="${it.id}" data-d="1" aria-label="Add ${esc(it.name)} to cart">${ic("plus")}</button>`}</div></article>`;
@@ -1315,11 +1318,19 @@
   function itemChange(it) {
     if (!it.draft) return "";
     const d = it.draft;
+    const picRow =
+      (d.img || null) !== (it.img || null)
+        ? [
+            d.img
+              ? `Picture: <span style="display:inline-block;vertical-align:middle">${art(d, 56)}</span>${it.img ? " (replaces the current one)" : " (new)"}`
+              : "Picture: removed",
+          ]
+        : [];
     const rows = it.isNew
-      ? ["New item"]
-      : ITEM_FIELDS.filter(([k]) => JSON.stringify(d[k]) !== JSON.stringify(it[k])).map(
-          ([k, l, f = (v) => v]) => `${l}: ${esc(f(it[k]))} → <b>${esc(f(d[k]))}</b>`,
-        );
+      ? ["New item", ...picRow]
+      : ITEM_FIELDS.filter(([k]) => JSON.stringify(d[k]) !== JSON.stringify(it[k]))
+          .map(([k, l, f = (v) => v]) => `${l}: ${esc(f(it[k]))} → <b>${esc(f(d[k]))}</b>`)
+          .concat(picRow);
     return `<br><small style="display:block;margin-top:4px">${rows.join("<br>") || "No visible change"}${it.dstatus === "changes" && it.dnote ? `<br><span style="color:var(--red,#b91c1c)">Super admin: ${esc(it.dnote)}</span>` : ""}</small>`;
   }
   function itemActs(it) {
@@ -1356,7 +1367,7 @@
       <p class="mute" style="font-size:13px;margin:0 0 8px">${OWN.isOwner ? "You own the catalogue. Each change you make waits for a super administrator to approve it; customers keep the current item until then." : `The catalogue belongs to ${esc(OWN.owner || "the catalogue owner")}. ${OWN.super ? "As a super administrator, you approve their changes here." : "A super administrator approves each change."}`}</p>
       <table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Discount</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${ITEMS.map(
         (it) =>
-          `<tr><td><b>${esc(it.name)}</b><br><small class="mute">${esc(it.unit)}${it.al.length ? " · " + esc(it.al.join(", ")) : ""}</small>${itemChange(it)}</td><td>${esc(it.cat)}</td><td>${money(it.price)}${it.off ? `<br><small class="mute">now ${money(it.now)}</small>` : ""}</td><td>${it.disc ? it.disc + "%" : "—"}</td><td>${
+          `<tr><td><div style="display:flex;gap:10px;align-items:flex-start">${art(it, 44)}<div><b>${esc(it.name)}</b><br><small class="mute">${esc(it.unit)}${it.al.length ? " · " + esc(it.al.join(", ")) : ""}</small>${itemChange(it)}</div></div></td><td>${esc(it.cat)}</td><td>${money(it.price)}${it.off ? `<br><small class="mute">now ${money(it.now)}</small>` : ""}</td><td>${it.disc ? it.disc + "%" : "—"}</td><td>${
             it.dstatus === "review"
               ? `<span class="st st--PAYMENT_SENT">${it.isNew ? "New · waiting for approval" : "Change waiting for approval"}</span>`
               : it.dstatus === "changes"
@@ -1425,6 +1436,13 @@
     modal(`<h2>${id ? "Edit item" : "Add item"}</h2><form class="stack" data-form="item" data-id="${esc(it.id)}" novalidate>
       <div class="grid2"><label class="field"><span>Name</span><input class="inp" name="name" value="${esc(it.name)}"></label><label class="field"><span>Category</span><select class="inp" name="cat">${CATS.map(([n]) => `<option ${it.cat === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <div class="grid2"><label class="field"><span>Price (₦)</span><input class="inp" name="price" type="number" min="1" value="${it.price}"></label><label class="field"><span>Unit</span><input class="inp" name="unit" placeholder="e.g. 1 kg" value="${esc(it.unit)}"></label></div>
+      <div class="field"><span>Picture</span><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div data-pic-prev>${art(it, 84)}</div>
+        <div style="display:grid;gap:6px">
+          <label class="btn btn--ghost btn--sm" style="cursor:pointer">${ic("plus")}<span data-pic-label>${it.img ? "Change picture" : "Add picture"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-gf-pic hidden></label>
+          <button type="button" class="btn btn--ghost btn--sm" data-act="pic-remove" ${it.img ? "" : "hidden"}>Remove picture</button>
+          <small class="mute" data-pic-msg>JPG, PNG or WebP. Square photos on a plain background look best.</small>
+        </div></div><input type="hidden" name="image" value="${it.img || ""}"></div>
       <label class="field"><span>Discount (%)</span><input class="inp" name="discount" type="number" min="0" max="90" value="${it.disc || 0}"></label>
       <fieldset class="field" style="border:0;padding:0;margin:0"><span>Contains</span><div class="checks">${ALLERGENS.map((a) => `<label><input type="checkbox" name="al" value="${a}" ${it.al.includes(a) ? "checked" : ""}><span>${a}</span></label>`).join("")}</div></fieldset>
       <div class="checks"><label><input type="checkbox" name="popular" ${it.pop ? "checked" : ""}><span>Popular</span></label><label><input type="checkbox" name="new" ${it.neu ? "checked" : ""}><span>What's new</span></label><label><input type="checkbox" name="active" ${it.active ? "checked" : ""}><span>On sale</span></label></div>
@@ -1691,6 +1709,13 @@
     if (a === "close-complaint") act(api("greenfed/admin", { action: "resolve_complaint", id: +id }), "Resolved");
     if (a === "resolve") act(api("greenfed/admin", { action: "resolve_conflict", id: +id }), "Conflict resolved");
     if (a === "item-edit") itemModal(id);
+    if (a === "pic-remove") {
+      const f = b.closest("form");
+      f.image.value = "";
+      $("[data-pic-prev]", f).innerHTML = art({ cat: f.cat.value }, 84);
+      $("[data-pic-label]", f).textContent = "Add picture";
+      b.hidden = true;
+    }
     if (a === "item-withdraw" && confirm("Withdraw this change? The item stays as customers see it now."))
       act(api("greenfed/admin", { action: "item_withdraw", slug: id }));
     if (a === "item-approve" && confirm("Approve this change? Customers see it straight away."))
@@ -2002,12 +2027,59 @@
         popular: f.popular.checked,
         new: f.new.checked,
         active: f.active.checked,
+        image: +f.image.value || 0,
       });
     },
     reject(f) {
       send(f, "greenfed/admin", { action: "reject_payment", id: f.dataset.id, note: f.note.value.trim() });
     },
   };
+  // Product pictures: shrunk on the device to at most 900 px, then uploaded; the item change keeps its id.
+  async function uploadPicture(file) {
+    if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Choose a JPG, PNG or WebP picture.");
+    if (file.size > 15 * 1024 * 1024) throw new Error("That picture is too large. Use one smaller than 15 MB.");
+    const url = URL.createObjectURL(file);
+    try {
+      const im = await new Promise((ok, bad) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => bad(new Error("That file isn't a picture we can read."));
+        i.src = url;
+      });
+      const k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(im.naturalWidth * k));
+      c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(im, 0, 0, c.width, c.height);
+      return (await api("greenfed/image", { data: c.toDataURL("image/jpeg", 0.82) })).id;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  document.addEventListener("change", async (e) => {
+    const inp = e.target.closest("[data-gf-pic]");
+    if (!inp || !inp.files[0]) return;
+    const f = inp.closest("form");
+    const msg = $("[data-pic-msg]", f);
+    const btn = $("button:not([type=button])", f);
+    msg.textContent = "Uploading…";
+    btn.disabled = true;
+    try {
+      const id = await uploadPicture(inp.files[0]);
+      f.image.value = id;
+      $("[data-pic-prev]", f).innerHTML = art({ cat: f.cat.value, img: id }, 84);
+      $("[data-pic-label]", f).textContent = "Change picture";
+      $("[data-act=pic-remove]", f).hidden = false;
+      msg.textContent = "Picture ready. It shows to customers once the change is approved.";
+    } catch (er) {
+      msg.textContent = er.message;
+    }
+    btn.disabled = false;
+    inp.value = "";
+  });
   document.addEventListener("submit", (e) => {
     const f = e.target.closest("[data-form]");
     if (!f) return;

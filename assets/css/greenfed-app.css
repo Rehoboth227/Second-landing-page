@@ -2092,6 +2092,17 @@ body.dark .promo-g {
   color: var(--ink2, var(--p));
   margin-bottom: 6px;
 }
+.prod__art--pic {
+  overflow: hidden;
+  background: #fff;
+}
+.prod__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
 .prod__art .i {
   width: 48px;
   height: 48px;

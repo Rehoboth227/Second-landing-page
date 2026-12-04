@@ -368,6 +368,7 @@ CREATE TABLE IF NOT EXISTS gf_items (
   is_new     TINYINT(1)   NOT NULL DEFAULT 0,
   active     TINYINT(1)   NOT NULL DEFAULT 1,
   sort       SMALLINT     NOT NULL DEFAULT 0,
+  image_id   INT UNSIGNED NULL,           -- gf_images: the product picture (none: the category icon)
   approved   TINYINT(1)   NOT NULL DEFAULT 1,  -- 0: a new item waiting for a super administrator
   draft      TEXT         NULL,                -- JSON: the catalogue owner's change waiting for approval
   draft_status VARCHAR(10) NULL,               -- review, changes
@@ -1129,4 +1130,15 @@ CREATE TABLE IF NOT EXISTS airise_series (
   updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (slug),
   CONSTRAINT fk_airseries_owner FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------ GreenFed product pictures
+CREATE TABLE IF NOT EXISTS gf_images (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  uploaded_by  INT UNSIGNED NULL,
+  mime         VARCHAR(20)  NOT NULL,
+  data         MEDIUMBLOB   NOT NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_gfimage_user FOREIGN KEY (uploaded_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

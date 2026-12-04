@@ -936,6 +936,23 @@ No database change.
 7. **cPanel login:** turn on cPanel's two-factor authentication (Security → Two-Factor Authentication) and use a
    long password; whoever controls cPanel controls the site.
 
+## Updating a site that is already live: GreenFed product pictures (4 December 2026, 21:30 WAT)
+
+1. phpMyAdmin → **SQL**: run `database/migrations-016-greenfed-pictures.sql` (safe to run again).
+2. Upload `api/lib/greenfed.php`, `api/index.php`, `assets/js/greenfed-app.js` and `assets/css/greenfed-app.css`.
+
+**How it works**
+
+- Signed in as the catalogue owner (rehohub@outlook.com), switch **Your roles** to **Administrator**, open
+  **Prices and bank → Grocery items**, then **Edit** an item (or **Add item**). The new **Picture** field takes a
+  photo from the phone or computer (JPG, PNG or WebP). It is shrunk on the device before it is sent, so even large
+  phone photos upload quickly. **Remove picture** goes back to the category icon.
+- The picture is part of the item change: a **super administrator** sees it in the list ("Picture: (new)" or
+  "replaces the current one") and approves it with the rest. Customers see it only after approval.
+- Customers see the photo on the grocery cards and in the cart. Items without a photo keep their category icon.
+- Only the catalogue owner can add pictures. Files are checked to be real pictures (SVG and other files are
+  refused), up to 1.5 MB after shrinking.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your
