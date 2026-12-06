@@ -204,7 +204,8 @@ function gf_is_cat_owner(array $u): bool
 function gf_item_admin_out(array $it): array
 {
     $d = $it['draft'] ? (json_decode($it['draft'], true) ?: null) : null;
-    return gf_item_out($it) + ['isNew' => !(int) $it['approved'], 'draft' => $d ? gf_item_out(array_merge($it, $d)) : null,
+    $del = !empty($d['delete']); // the catalogue owner asked to remove the item
+    return gf_item_out($it) + ['isNew' => !(int) $it['approved'], 'del' => $del, 'draft' => $d ? gf_item_out($del ? $it : array_merge($it, $d)) : null,
         'dstatus' => (string) ($it['draft_status'] ?? ''), 'dnote' => (string) ($it['draft_note'] ?? ''), 'dby' => (int) ($it['draft_by'] ?? 0)];
 }
 
@@ -872,6 +873,26 @@ function r_gf_admin(): never
             }
             $msg = 'Sent to a super administrator for approval. Customers keep the current item until then.';
             break;
+        case 'item_delete':
+            // Removing an item is a change like any other: a super administrator approves it (item_review).
+            if (!gf_is_cat_owner($u)) fail(403, 'forbidden', 'Only the GreenFed catalogue owner (' . gf_cat_owner_email() . ') can delete grocery items. A super administrator approves each change.');
+            $it = row('SELECT * FROM gf_items WHERE slug = ?', [str_in('slug', 30)]);
+            if (!$it) fail(404, 'not_found', 'Item not found.');
+            if (!(int) $it['approved']) {
+                // Never approved, so customers never saw it: it simply goes.
+                q('DELETE FROM gf_items WHERE slug = ?', [$it['slug']]);
+                audit($aid, 'greenfed_item_withdrawn', null, ['item' => $it['slug']]);
+                $msg = 'Item deleted.';
+                break;
+            }
+            q("UPDATE gf_items SET draft = ?, draft_status = 'review', draft_note = NULL, draft_by = ?, draft_at = ? WHERE slug = ?", [json_encode(['delete' => true]), $aid, now_utc(), $it['slug']]);
+            audit($aid, 'greenfed_item_delete_proposed', null, ['item' => $it['slug']]);
+            $to = (string) (config()['admin_notify_email'] ?? '');
+            if ($to !== '' && valid_email($to)) {
+                send_mail($to, 'GreenFed item to delete: ' . $it['name'], "{$u['full_name']} ({$u['email']}) asked to delete the GreenFed grocery item \"{$it['name']}\".\n\nA super administrator approves it in the Rehohub admin console → Approvals: " . site_url('account/admin.html#approvals'));
+            }
+            $msg = 'Sent to a super administrator for approval. Customers still see the item until then.';
+            break;
         case 'item_withdraw':
             if (!gf_is_cat_owner($u)) fail(403, 'forbidden', 'Only the GreenFed catalogue owner can do that.');
             $it = row('SELECT * FROM gf_items WHERE slug = ? AND draft IS NOT NULL', [str_in('slug', 30)]);
@@ -888,7 +909,13 @@ function r_gf_admin(): never
             $decision = str_in('decision', 12);
             $note = str_in('note', 300);
             $d = json_decode((string) $it['draft'], true) ?: [];
-            if ($decision === 'approve') {
+            if ($decision === 'approve' && !empty($d['delete'])) {
+                // Past orders keep their own copy of each item's name and price, so nothing else needs the row.
+                q('DELETE FROM gf_items WHERE slug = ?', [$it['slug']]);
+                q('DELETE FROM gf_favs WHERE slug = ?', [$it['slug']]);
+                if ($it['image_id'] && !row('SELECT 1 FROM gf_items WHERE image_id = ?', [(int) $it['image_id']])) q('DELETE FROM gf_images WHERE id = ?', [(int) $it['image_id']]);
+                $msg = 'Approved. The item is deleted and customers no longer see it.';
+            } elseif ($decision === 'approve') {
                 $cols = ['name', 'cat', 'price', 'unit', 'allergens', 'discount', 'popular', 'is_new', 'active', 'image_id'];
                 q('UPDATE gf_items SET ' . implode(', ', array_map(fn ($c) => "$c = ?", $cols)) . ', approved = 1, draft = NULL, draft_status = NULL, draft_note = NULL, draft_by = NULL, draft_at = NULL WHERE slug = ?',
                     array_merge(array_map(fn ($c) => array_key_exists($c, $d) ? $d[$c] : $it[$c], $cols), [$it['slug']]));
@@ -901,8 +928,8 @@ function r_gf_admin(): never
                 fail(422, 'invalid', 'Unknown decision.');
             }
             $o = row('SELECT email FROM users WHERE id = ?', [(int) $it['draft_by']]);
-            if ($o) send_mail($o['email'], $decision === 'approve' ? 'GreenFed item change approved' : 'Changes requested on a GreenFed item',
-                '"' . ($d['name'] ?? $it['name']) . '": ' . ($decision === 'approve' ? 'your change is now live for customers.' : $note) . ($note !== '' && $decision === 'approve' ? "\n\nNote: $note" : ''));
+            if ($o) send_mail($o['email'], $decision === 'approve' ? (!empty($d['delete']) ? 'GreenFed item deleted' : 'GreenFed item change approved') : 'Changes requested on a GreenFed item',
+                '"' . ($d['name'] ?? $it['name']) . '": ' . ($decision === 'approve' ? (!empty($d['delete']) ? 'the item is deleted.' : 'your change is now live for customers.') : $note) . ($note !== '' && $decision === 'approve' ? "\n\nNote: $note" : ''));
             audit($aid, 'greenfed_item_' . $decision, (int) $it['draft_by'], ['item' => $it['slug']]);
             break;
         case 'pay_staff':

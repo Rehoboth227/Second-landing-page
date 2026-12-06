@@ -973,6 +973,25 @@ No database change. Upload `api/lib/greenfed.php`, `api/index.php`, `assets/js/a
   note that a super administrator approves them in Admin console → Approvals. They can't approve them.
 - The email to administrators about a new change now links straight to the Approvals tab.
 
+## Updating a site that is already live: deleting GreenFed items (6 December 2026, 19:00 WAT)
+
+No database change. Upload `api/lib/greenfed.php`, `assets/js/greenfed-app.js`, `assets/js/account.js` and
+`account/admin.html`.
+
+**How it works**
+
+- The GreenFed catalogue owner (rehohub@outlook.com) now has a red **Delete** button next to each item in GreenFed →
+  Prices and bank → Grocery items.
+- Deleting an item customers already see is a change like any other: it shows as **Deletion waiting for approval**,
+  customers keep seeing the item, and a super administrator approves it in Admin console → Approvals (the card says
+  "Delete this item"). The owner can **Withdraw** the request until then, and a super administrator can **Send back**
+  with a note. A super administrator can't approve their own request.
+- Once approved, the item is removed from the shop, from customers' favourites, and its picture is removed if no other
+  item uses it. Past orders keep their own copy of the item's name and price, so order history is not affected. A cart
+  that still holds the item is told the item is no longer available.
+- A new item that was never approved (customers never saw it) is deleted straight away.
+- To take an item off sale for a while without deleting it, edit it and untick **On sale** instead.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

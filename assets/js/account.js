@@ -1520,7 +1520,9 @@
           r.items
             .map((it) => {
               const d = it.draft || {};
-              const changed = it.isNew
+              const changed = it.del
+                ? [`<tr><td colspan="3"><b>Delete this item.</b> Customers stop seeing it; past orders keep their details.</td></tr>`]
+                : it.isNew
                 ? GF_FIELDS.filter(([k]) => k !== "active").map(
                     ([k, l, f]) => `<tr><td>${l}</td><td colspan="2"><b>${f(d[k])}</b></td></tr>`,
                   )
@@ -1532,10 +1534,10 @@
                 it.dstatus === "review"
                   ? mine
                     ? `<p class="mute" style="margin:0">You made this change: another super administrator must approve it.</p>`
-                    : `<button class="btn btn--sm btn--ok" data-gf-appr="${esc(it.id)}" data-d="approve" data-name="${esc(d.name || it.name)}">Approve</button><button class="btn btn--sm btn--bad" data-gf-appr="${esc(it.id)}" data-d="changes" data-name="${esc(d.name || it.name)}">Send back</button>`
+                    : `<button class="btn btn--sm btn--ok" data-gf-appr="${esc(it.id)}" data-d="approve" data-del="${it.del ? 1 : ""}" data-name="${esc(d.name || it.name)}">Approve</button><button class="btn btn--sm btn--bad" data-gf-appr="${esc(it.id)}" data-d="changes" data-name="${esc(d.name || it.name)}">Send back</button>`
                   : `<p class="mute" style="margin:0">Sent back${it.dnote ? ": " + esc(it.dnote) : ""}. Waiting for the catalogue owner.</p>`;
-              return `<article class="app-item"><div class="app-item__head"><div><b>${esc(d.name || it.name)}</b> · <span class="mute">${it.isNew ? "new item" : "change"}</span><br><small>From ${esc(it.by || "the catalogue owner")}${it.byEmail ? " (" + esc(it.byEmail) + ")" : ""}${it.at ? " · " + fmt(it.at) : ""}</small></div><span class="st st--${it.dstatus === "review" ? "pending" : "rejected"}">${it.dstatus === "review" ? "waiting for approval" : "sent back"}</span></div>
-                <div class="tbl"><table><thead><tr><th></th><th>${it.isNew ? "New item" : "Now"}</th>${it.isNew ? "" : "<th>Change</th>"}</tr></thead><tbody>${changed.join("") || `<tr><td colspan="3" class="mute">No visible change</td></tr>`}</tbody></table></div>
+              return `<article class="app-item"><div class="app-item__head"><div><b>${esc(d.name || it.name)}</b> · <span class="mute">${it.del ? "delete" : it.isNew ? "new item" : "change"}</span><br><small>From ${esc(it.by || "the catalogue owner")}${it.byEmail ? " (" + esc(it.byEmail) + ")" : ""}${it.at ? " · " + fmt(it.at) : ""}</small></div><span class="st st--${it.dstatus === "review" ? "pending" : "rejected"}">${it.dstatus === "review" ? "waiting for approval" : "sent back"}</span></div>
+                <div class="tbl"><table>${it.del ? "" : `<thead><tr><th></th><th>${it.isNew ? "New item" : "Now"}</th>${it.isNew ? "" : "<th>Change</th>"}</tr></thead>`}<tbody>${changed.join("") || `<tr><td colspan="3" class="mute">No visible change</td></tr>`}</tbody></table></div>
                 <div class="row">${acts}</div></article>`;
             })
             .join("") || `<p class="mute">Nothing waiting. Changes the GreenFed catalogue owner makes show here.</p>`;
@@ -1550,7 +1552,7 @@
         const decision = b.dataset.d;
         let note = "";
         if (decision === "approve") {
-          if (!confirm(`Approve the change to "${b.dataset.name}"? Customers see it straight away.`)) return;
+          if (!confirm(`Approve the change to "${b.dataset.name}"? Customers see it straight away.${b.dataset.del ? " The item is deleted." : ""}`)) return;
         } else {
           note = prompt("What should the catalogue owner change? (they get this by email)") || "";
           if (!note.trim()) return;

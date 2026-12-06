@@ -1318,6 +1318,8 @@
   function itemChange(it) {
     if (!it.draft) return "";
     const d = it.draft;
+    if (it.del)
+      return `<br><small style="display:block;margin-top:4px"><b>Delete this item</b>${it.dstatus === "changes" && it.dnote ? `<br><span style="color:var(--red,#b91c1c)">Super admin: ${esc(it.dnote)}</span>` : ""}</small>`;
     const picRow =
       (d.img || null) !== (it.img || null)
         ? [
@@ -1337,9 +1339,13 @@
     const out = [];
     if (OWN.isOwner) {
       out.push(`<button class="btn btn--ghost btn--sm" data-act="item-edit" data-id="${it.id}">Edit</button>`);
-      if (it.draft)
+      if (it.draft && !it.isNew)
         out.push(
           `<button class="btn btn--ghost btn--sm" data-act="item-withdraw" data-id="${it.id}">Withdraw</button>`,
+        );
+      if (!it.del)
+        out.push(
+          `<button class="btn btn--ghost btn--sm" data-act="item-delete" data-id="${it.id}" data-new="${it.isNew ? 1 : ""}" data-name="${esc(it.name)}" style="color:var(--red,#b91c1c)">Delete</button>`,
         );
     }
     if (OWN.super && it.dstatus === "review" && it.dby !== OWN.me) {
@@ -1371,7 +1377,7 @@
         (it) =>
           `<tr><td><div style="display:flex;gap:10px;align-items:flex-start">${art(it, 44)}<div><b>${esc(it.name)}</b><br><small class="mute">${esc(it.unit)}${it.al.length ? " · " + esc(it.al.join(", ")) : ""}</small>${itemChange(it)}</div></div></td><td>${esc(it.cat)}</td><td>${money(it.price)}${it.off ? `<br><small class="mute">now ${money(it.now)}</small>` : ""}</td><td>${it.disc ? it.disc + "%" : "—"}</td><td>${
             it.dstatus === "review"
-              ? `<span class="st st--PAYMENT_SENT">${it.isNew ? "New · waiting for approval" : "Change waiting for approval"}</span>`
+              ? `<span class="st st--PAYMENT_SENT">${it.isNew ? "New · waiting for approval" : it.del ? "Deletion waiting for approval" : "Change waiting for approval"}</span>`
               : it.dstatus === "changes"
                 ? `<span class="st st--CANCELLED">Changes requested</span>`
                 : it.active
@@ -1720,6 +1726,17 @@
     }
     if (a === "item-withdraw" && confirm("Withdraw this change? The item stays as customers see it now."))
       act(api("greenfed/admin", { action: "item_withdraw", slug: id }));
+    if (a === "item-delete") {
+      const fresh = b.dataset.new === "1";
+      if (
+        confirm(
+          fresh
+            ? `Delete "${b.dataset.name}"? Customers never saw it, so it goes straight away.`
+            : `Delete "${b.dataset.name}"? A super administrator approves it first; customers still see the item until then. Past orders are not affected.`,
+        )
+      )
+        act(api("greenfed/admin", { action: "item_delete", slug: id }));
+    }
     if (a === "item-approve" && confirm("Approve this change? Customers see it straight away."))
       act(api("greenfed/admin", { action: "item_review", slug: id, decision: "approve" }));
     if (a === "item-back") {
