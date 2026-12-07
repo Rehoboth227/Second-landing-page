@@ -2054,3 +2054,13 @@ fieldset.field {
 .rte__area blockquote { border-left: 4px solid var(--gold); margin: 0 0 10px; padding-left: 12px }
 .rte__area h3 { font-size: 19px; margin: 10px 0 6px }
 .rte__area h4 { font-size: 16px; margin: 8px 0 4px }
+
+/* Course cards with an uploaded cover; lesson pages laid out by lesson type */
+.thumb--cover::before, .thumb--cover::after { display: none }
+.stage[hidden] { display: none }
+.lesson-actions--end { margin: 4px 0 28px; padding-top: 16px; border-top: 1px solid var(--line, #e5e7eb) }
+.docfile { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line, #e5e7eb); border-radius: 14px; background: #fff; max-width: 560px }
+.docfile > .i { width: 28px; height: 28px; flex: none; color: var(--blue, #1d3fbb) }
+.docfile > span { flex: 1; min-width: 0; display: grid }
+.docfile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.docfile small { color: var(--soft, #6b7280) }

@@ -205,7 +205,21 @@
     if (b.dataset.on) b.textContent = on ? b.dataset.on : b.dataset.off;
   });
 
-  window.AiRise = { COURSES, PHASES, INSTRUCTOR, lessonsFor, esc, ic, thumbClass };
+  // A course's own cover picture (uploaded in the course builder), as a background on its card.
+  const coverStyle = (c) =>
+    c && c.cover && c.cover.id
+      ? ` style="background-image:url('${RH.url("api/airise/file?id=" + c.cover.id)}');background-size:cover;background-position:center"`
+      : "";
+  // The thumbnail of a course card. A cover picture already carries the course's art, so the model letters are left off it.
+  const thumb = (c, label) =>
+    `<div class="thumb ${c.trainer ? "thumb--p3" : thumbClass(c)}${c.cover ? " thumb--cover" : ""}"${coverStyle(c)}>${label === "" || (c.cover && !c.trainer) ? "" : `<span class="thumb__n">${label}</span>`}${c.trainer || c.cover || !c.model ? "" : `<span class="thumb__model">${c.model}</span>`}</div>`;
+  // Rehohub's own courses that have an approved edited version: use its title, hours, cover and lessons.
+  const applySeries = (series) =>
+    Object.entries(series || {}).forEach(([slug, s]) => {
+      const c = COURSES.find((x) => x.slug === slug);
+      if (c) Object.assign(c, { title: s.title, hours: s.hours, ask: s.ask, able: s.able, cover: s.cover || null, liveLessons: s.lessons });
+    });
+  window.AiRise = { COURSES, PHASES, INSTRUCTOR, lessonsFor, esc, ic, thumbClass, coverStyle, thumb, applySeries };
 
   // ---------------------------------------------------------------- server data
   // Progress, certificates, quiz results and published trainer courses come from the server
@@ -233,11 +247,7 @@
   };
   async function loadState() {
     Object.assign(ST, await api("airise/state"));
-    // Rehohub's own courses that have an approved edited version: use its title, hours and lessons.
-    Object.entries(ST.series || {}).forEach(([slug, s]) => {
-      const c = COURSES.find((x) => x.slug === slug);
-      if (c) Object.assign(c, { title: s.title, hours: s.hours, ask: s.ask, able: s.able, liveLessons: s.lessons });
-    });
+    applySeries(ST.series);
   }
   const fail = (e) => {
     const m = $("#main");
@@ -309,7 +319,7 @@
             : ["JO", INSTRUCTOR, "AiRise instructor"];
         const tag = c.trainer ? esc(c.track || "Trainer course") : PHASES[c.phase];
         return `<a class="ccard card" href="learn.html?course=${esc(c.slug)}">
-          <div class="thumb ${c.trainer ? "thumb--p3" : thumbClass(c)}"${c.trainer && c.cover ? ` style="background-image:url('${RH.url("api/airise/file?id=" + c.cover.id)}');background-size:cover;background-position:center"` : ""}><span class="thumb__n">${c.trainer ? (c.price ? ((ST.owned || []).includes(c.slug) ? "Bought" : "₦" + c.price.toLocaleString("en-NG")) : "Free") : c.partner ? "Partner" : "Course " + c.n}</span>${c.trainer ? "" : `<span class="thumb__model">${c.model}</span>`}</div>
+          ${thumb(c, c.trainer ? (c.price ? ((ST.owned || []).includes(c.slug) ? "Bought" : "₦" + c.price.toLocaleString("en-NG")) : "Free") : c.partner ? "Partner" : "Course " + c.n)}
           <span class="pill ${c.partner ? "pill--navy" : ""}" style="align-self:flex-start">${tag}</span>
           <h3>${esc(c.title)}</h3>
           <div class="ccard__meta"><span>${p === 100 ? "Completed" : p === 0 ? "Not started" : p + "% complete"}</span><span>${doneCount(c)}/${lessonCount(c)} lessons</span></div>
@@ -378,7 +388,7 @@
             if (!c) return "";
             const p = pct(c);
             return `<a class="ccard card" href="learn.html?course=${esc(c.slug)}">
-          <div class="thumb ${c.trainer ? "thumb--p3" : thumbClass(c)}"><span class="thumb__n">${c.trainer ? "Trainer course" : c.partner ? "Partner" : "Course " + c.n}</span>${c.trainer ? "" : `<span class="thumb__model">${c.model}</span>`}</div>
+          ${thumb(c, c.trainer ? "Trainer course" : c.partner ? "Partner" : "Course " + c.n)}
           <span class="pill pill--green" style="align-self:flex-start">${esc(x.why)}</span>
           <h3>${esc(c.title)}</h3>
           <div class="ccard__meta"><span>${p ? p + "% complete" : "Not started"}</span><span>${lessonCount(c)} lessons</span></div>
@@ -530,7 +540,7 @@
         l,
         i,
       ) => `<li><button class="lesson ${l.kind === "practice" ? "lesson--practice" : l.kind === "quiz" ? "lesson--quiz" : ""} ${done.has(i) ? "is-done" : ""}" type="button" data-i="${i}" ${i === cur ? 'aria-current="true"' : ""} ${blocker(i) ? 'style="opacity:.55" title="Finish the practice in the module before"' : ""}>
-          ${ic(done.has(i) ? "check-circle" : blocker(i) ? "lock" : l.kind === "quiz" ? "help" : l.kind === "practice" ? "edit" : "play-circle")}<span>${esc(l.t)}</span><em>${l.min} mins</em></button></li>`;
+          ${ic(done.has(i) ? "check-circle" : blocker(i) ? "lock" : l.kind === "quiz" ? "help" : l.kind === "practice" ? "edit" : l.type === "Reading" || l.type === "Document" ? "file" : "play-circle")}<span>${esc(l.t)}</span><em>${l.min} mins</em></button></li>`;
       list.innerHTML = lessons.map((l, i) => (l.kind === "quiz" ? "" : row(l, i))).join("");
       quizList.innerHTML =
         lessons.map((l, i) => (l.kind === "quiz" ? row(l, i) : "")).join("") ||
@@ -632,10 +642,38 @@
         ${c.online ? `<button class="btn btn--gold" type="button" data-buy>${ic("check")} Buy this course</button>` : `<p class="note" style="margin:0">Online payment opens soon.</p>`}
         <small style="opacity:.8">One payment, yours to keep. ${lessons.length} lessons by ${esc(c.trainer)}; certificate when you finish.</small></div>`;
     }
+    // What a lesson page looks like depends on the lesson's type:
+    //   Video (and audio): the player on top, the buttons under it, then the notes.
+    //   Reading, Document, Practice and the quiz: no player. The text, file or questions come first,
+    //   and the Previous / Mark as complete / Next buttons sit under them, where the learner finishes.
+    const stage = $("[data-stage]");
+    const actions = $(".lesson-actions");
+    const lessonSec = $("[data-l-body]").closest("section");
+    const isAv = (l) =>
+      l.file ? /^(video|audio)\//.test(l.file.mime) : T ? l.kind === "video" && (l.type === "Video" || !l.type) : l.kind === "video";
+    function layout(l) {
+      const av = isAv(l);
+      stage.hidden = !av;
+      stage.innerHTML = av ? stageFor(l) : "";
+      if (av) stage.after(actions);
+      else lessonSec.after(actions);
+      actions.classList.toggle("lesson-actions--end", !av);
+      // The course overview (about, outcomes, modules, trainer, related courses) shows once, on the first lesson.
+      $$(".prose > section").forEach((s) => s !== lessonSec && (s.hidden = cur !== 0));
+    }
+    // A document lesson: the file, opened in a new tab, with its name and size.
+    const docHtml = (l) =>
+      l.file
+        ? `<span class="docfile">${ic("file")}<span><b>${esc(l.file.name)}</b><small>${l.file.size ? Math.max(1, Math.round(l.file.size / 1024)).toLocaleString("en-NG") + " KB" : "Document"}</small></span><a class="btn btn--gold btn--sm" href="${esc(fileUrl(l.file))}" target="_blank" rel="noopener">Open</a></span>`
+        : `<span class="note" style="display:block;margin-top:12px">The trainer hasn't added the document yet.</span>`;
     function renderLesson() {
       const l = lessons[cur];
       if (c.locked) {
-        $("[data-stage]").innerHTML = buyBox();
+        stage.hidden = false;
+        stage.after(actions);
+        actions.classList.remove("lesson-actions--end");
+        $$(".prose > section").forEach((sec) => (sec.hidden = false));
+        stage.innerHTML = buyBox();
         $("[data-l-kind]").textContent = "Paid course";
         $("[data-l-title]").textContent = l.t;
         $("[data-l-body]").innerHTML = `This is a paid course. Buy it to open the lessons, files and quiz.`;
@@ -645,13 +683,13 @@
         renderList();
         return;
       }
-      $("[data-stage]").innerHTML = stageFor(l);
+      layout(l);
       $("[data-l-kind]").textContent = l.kind === "quiz" ? "Assessment" : l.kind === "practice" ? "Practice" : "Lesson";
       $("[data-l-title]").textContent = l.t;
       const stepText = T
         ? l.kind === "quiz"
           ? `Multiple choice, marked by AiRise. Pass with ${c.pass}% to finish the course and earn your certificate.`
-          : `Module: <b>${esc(l.module)}</b> · ${esc(l.type)}${l.file ? " · " + esc(l.file.name) : ""}. ${l.questions && l.questions.length ? "Answer the practice questions; passing finishes it and opens the next module." : "Work through it, then mark it complete."}`
+          : `Module: <b>${esc(l.module)}</b> · ${esc(l.type)}. ${l.questions && l.questions.length ? "Answer the practice questions; passing finishes it and opens the next module." : l.type === "Reading" ? "Read it through, then mark it complete below." : l.type === "Document" ? "Open the document and read it, then mark it complete below." : "Work through it, then mark it complete."}`
         : l.step !== undefined
           ? `This lesson covers <b>${esc(c.steps[l.step])}</b>, step ${l.step + 1} of ${c.steps.length} in ${c.model === "HACK" ? "The Hack" : c.model}. Watch the lesson, try the practice activity with your accountability partner, then answer the four check questions.`
           : l.kind === "quiz"
@@ -672,6 +710,7 @@
         stepText +
         (T && l.kind === "quiz" ? quizHtml() : "") +
         (T && l.type === "Reading" && (l.html || l.text) ? readingHtml(l) : "") +
+        (T && l.kind === "video" && !isAv(l) && l.type !== "Reading" && l.type !== "Practice activity" ? docHtml(l) : "") +
         (hasPq ? practiceHtml(l) : "");
       const btn = $("[data-complete]");
       const quizOnly = (T && l.kind === "quiz") || hasPq;
@@ -688,7 +727,7 @@
       cur = i;
       history.replaceState(null, "", `?course=${c.slug}&lesson=${i}`);
       renderLesson();
-      $("#lesson").scrollIntoView({ behavior: "smooth", block: "start" });
+      (stage.hidden ? lessonSec : stage).scrollIntoView({ behavior: "smooth", block: "start" });
     };
     const celebrate = (cert) =>
       cert &&
@@ -790,6 +829,7 @@
 
     $("[data-c-ask]").textContent = `“${c.ask}”`;
     $("[data-c-able]").textContent = c.able;
+    $("[data-c-able]").style.whiteSpace = "pre-line"; // outcomes typed one per line stay on their own lines
     $("[data-c-steps]").innerHTML = c.steps
       .map(
         (s, i) =>
@@ -818,7 +858,7 @@
     $("[data-related]").innerHTML = rel
       .map(
         (x) =>
-          `<a class="ccard card" href="learn.html?course=${esc(x.slug)}"><div class="thumb ${x.trainer ? "thumb--p3" : thumbClass(x)}"><span class="thumb__model">${x.trainer ? "" : x.model}</span></div><span class="pill" style="align-self:flex-start">${x.trainer ? esc(x.track || "Course") : PHASES[x.phase]}</span><h3>${esc(x.title)}</h3><div class="ccard__meta"><span>About ${x.hours} ${x.n === 10 ? "days" : "hours"}</span><span>${pct(x)}%</span></div></a>`,
+          `<a class="ccard card" href="learn.html?course=${esc(x.slug)}">${thumb(x, "")}<span class="pill" style="align-self:flex-start">${x.trainer ? esc(x.track || "Course") : PHASES[x.phase]}</span><h3>${esc(x.title)}</h3><div class="ccard__meta"><span>About ${x.hours} ${x.n === 10 ? "days" : "hours"}</span><span>${pct(x)}%</span></div></a>`,
       )
       .join("");
 

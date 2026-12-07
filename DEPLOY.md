@@ -1064,6 +1064,28 @@ How it works:
 - Only safe formatting is kept: paragraphs, bold, italics, underline, headings, lists, quotes, lines and tables. Scripts, images, links, colours and other styles are removed twice: once in the browser and again on the server before saving. Learners' pages clean it a third time before showing it.
 - A plain-text copy is saved with each lesson. Reading lessons written before this update still show as before, and they open in the editor as ordinary paragraphs.
 
+## Updating a site that is already live: AiRise lesson pages by type, course covers for learners (7 December 2026, 18:10 WAT)
+
+Each lesson page now looks like its type. Rehohub's own courses show their uploaded cover to learners, and the course overview shows once instead of on every lesson.
+
+Upload these files (replace the old ones):
+
+- `assets/js/airise-app.js`
+- `assets/js/airise-hub.js`
+- `assets/css/airise-app.css`
+
+No database change.
+
+How it works:
+
+- **Video (and audio):** the player is on top, with Previous / Mark as complete / Next under it.
+- **Reading:** no player. The text comes first, and the buttons sit under it, so learners mark it complete after reading.
+- **Document:** no player. The file is shown with its name, size and an Open button, then the buttons.
+- **Practice activity:** just the questions. Passing finishes it.
+- **Course quiz:** just the quiz.
+- The course overview (About this course, You'll leave able to, Modules, Taught by, Learners also take) shows only on the first lesson of a course. Outcomes typed one per line keep their lines.
+- A cover uploaded for one of Rehohub's own courses (for example Workplace Adaptability) now shows on the learner's course cards (dashboard, My courses, related courses). The card's own "Course 1" badge and model letters are left off when a cover is shown, because the cover already carries them. As before, learners see the edited course, its cover included, only once a super administrator has approved it.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

@@ -3,7 +3,7 @@
    All data comes from the server (api/lib/airise.php and api/lib/airise_hub.php). */
 (() => {
   "use strict";
-  const { COURSES, PHASES, lessonsFor, esc, ic, thumbClass } = window.AiRise;
+  const { COURSES, PHASES, lessonsFor, esc, ic, thumbClass, thumb, coverStyle, applySeries } = window.AiRise;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const api = (path, body) => RH.call(path, body === undefined ? {} : { method: "POST", body });
@@ -51,6 +51,7 @@
   // ---------------------------------------------------------------- learners: courses
   async function courses() {
     const st = await api("airise/state");
+    applySeries(st.series);
     const done = st.done || {};
     const pc = (key, n) => Math.min(100, Math.round(((done[key] || []).length / Math.max(1, n)) * 100));
     const certs = new Set((st.certs || []).map((c) => c.course));
@@ -60,7 +61,7 @@
     const series = COURSES.map((c) =>
       row(
         `learn.html?course=${c.slug}`,
-        `<div class="thumb ${thumbClass(c)}"><span class="thumb__n">${c.partner ? "Partner" : "Course " + c.n}</span><span class="thumb__model">${c.model}</span></div>`,
+        thumb(c, c.partner ? "Partner" : "Course " + c.n),
         PHASES[c.phase],
         c.title,
         `About ${c.hours} ${c.n === 10 ? "days" : "hours"}`,
@@ -71,7 +72,7 @@
     const trainer = (st.catalog || []).map((c) =>
       row(
         `learn.html?course=${c.id}`,
-        `<div class="thumb thumb--p3"${c.cover ? ` style="background-image:url('${RH.url("api/airise/file?id=" + c.cover.id)}');background-size:cover"` : ""}><span class="thumb__n">${esc(c.trainer)}</span></div>`,
+        `<div class="thumb thumb--p3"${coverStyle(c)}><span class="thumb__n">${esc(c.trainer)}</span></div>`,
         esc(c.track || "Trainer course"),
         c.title,
         `${c.lessonCount} lessons`,
