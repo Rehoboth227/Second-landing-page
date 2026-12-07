@@ -59,7 +59,10 @@ const AIR_CAREERS = [
     'business' => ['Entrepreneurship', ['the-hack', 'initiative-and-proactivity', 'networking-and-interpersonal-skills'], ['business', 'entrepreneur', 'startup', 'small business']],
     'other' => ['Other', ['communication-skills', 'problem-solving', 'adaptability'], []],
 ];
-const AIR_LESSON_TYPES = ['Video', 'Document', 'Reading', 'Practice activity', 'Live session'];
+const AIR_LESSON_TYPES = ['Video', 'Document', 'Reading', 'Practice activity']; // live sessions run in cohorts (airise_hub.php)
+// What each lesson type may carry as an uploaded file. Reading is typed (or pasted) text; practice is questions.
+const AIR_LESSON_FILES = ['Video' => ['mp4', 'm4v', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'ogg'], 'Document' => ['pdf', 'ppt', 'pptx', 'doc', 'docx']];
+const AIR_READING_MAX = 30000;
 const AIR_TRACKS = ['Employability skill', 'Career readiness', 'Technical skill', 'Entrepreneurship', 'Other'];
 const AIR_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
@@ -137,14 +140,17 @@ function air_trainer_lessons(array $d): array
     foreach ($d['modules'] ?? [] as $mi => $m) {
         foreach ($m['lessons'] ?? [] as $l) {
             if (($l['title'] ?? '') === '') continue;
-            $type = $l['type'] ?? 'Video';
-            $out[] = ['t' => $l['title'], 'type' => $type, 'module' => $m['title'] ?: 'Module ' . ($mi + 1),
-                'kind' => $type === 'Practice activity' ? 'practice' : 'video', 'min' => max(1, (int) ($l['min'] ?? 0) ?: 10), 'file' => $l['file'] ?? null];
+            $type = ($l['type'] ?? 'Video') === 'Live session' ? 'Reading' : ($l['type'] ?? 'Video'); // older courses
+            $out[] = ['t' => $l['title'], 'type' => $type, 'module' => $m['title'] ?: 'Module ' . ($mi + 1), 'mi' => (int) $mi,
+                'kind' => $type === 'Practice activity' ? 'practice' : 'video', 'min' => max(1, (int) ($l['min'] ?? 0) ?: 10),
+                'file' => isset(AIR_LESSON_FILES[$type]) ? ($l['file'] ?? null) : null,
+                'text' => $type === 'Reading' ? (string) ($l['text'] ?? '') : '',
+                'questions' => $type === 'Practice activity' ? array_values($l['questions'] ?? []) : []];
         }
     }
     if (!empty($d['questions'])) {
         $nq = count($d['questions']);
-        $out[] = ['t' => "Course quiz: $nq " . ($nq === 1 ? 'question' : 'questions') . ' (' . (int) $d['pass'] . '% to pass)', 'kind' => 'quiz', 'min' => max(5, count($d['questions']) * 2), 'file' => null];
+        $out[] = ['t' => "Course quiz: $nq " . ($nq === 1 ? 'question' : 'questions') . ' (' . (int) $d['pass'] . '% to pass)', 'kind' => 'quiz', 'min' => max(5, count($d['questions']) * 2), 'file' => null, 'text' => '', 'questions' => []];
     }
     return $out;
 }
@@ -159,7 +165,10 @@ function air_public_course(array $c, bool $withLessons = true, bool $open = true
         'lessonCount' => count(air_trainer_lessons($d)), 'price' => max(0, (int) ($d['price'] ?? 0))];
     if ($withLessons) {
         // A paid course nobody has bought shows its outline only: no files, quiz or scenario.
-        $out['lessons'] = array_map(fn ($l) => $open ? $l : array_merge($l, ['file' => null]), air_trainer_lessons($d));
+        // Learners never receive the answers to practice questions; they are marked on the server (airise/practice).
+        $out['lessons'] = array_map(fn ($l) => $open
+            ? array_merge($l, ['questions' => array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $l['questions'] ?? [])])
+            : array_merge($l, ['file' => null, 'text' => '', 'questions' => []]), air_trainer_lessons($d));
         $out['questions'] = $open ? array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $d['questions'] ?? []) : [];
         $out['scenario'] = $open ? ($d['scenario'] ?? '') : '';
         $out['locked'] = !$open;
@@ -283,6 +292,56 @@ function air_need_course(array $info, int $uid, array $roles): void
     }
 }
 
+/*
+ * Sections (modules) open in order: a learner finishes every practice activity in a module before the lessons of the
+ * next module (and the course quiz) open. Only for courses built with the course builder.
+ */
+function air_section_block(array $info, int $uid, string $key, int $i): ?string
+{
+    if (!isset($info['data'])) return null;
+    $mine = array_map('intval', array_column(q('SELECT lesson FROM airise_progress WHERE user_id = ? AND course = ?', [$uid, $key])->fetchAll(), 'lesson'));
+    $l = $info['lessons'][$i];
+    foreach ($info['lessons'] as $j => $p) {
+        if ($p['kind'] !== 'practice' || in_array($j, $mine, true)) continue;
+        if ($l['kind'] === 'quiz' || (isset($l['mi']) && $p['mi'] < $l['mi'])) return 'Finish the practice "' . $p['t'] . '" in ' . $p['module'] . ' first.';
+    }
+    return null;
+}
+
+function air_need_open_section(array $info, int $uid, string $key, int $i): void
+{
+    if ($why = air_section_block($info, $uid, $key, $i)) fail(409, 'locked', $why);
+}
+
+/** POST airise/practice {course, lesson, answers}: marks a practice activity's questions; passing completes it. */
+function r_air_practice(): never
+{
+    [$u, $roles] = air_require('learner', 'trainer', 'admin');
+    $uid = (int) $u['id'];
+    rate_limit('air-quiz:' . $uid, 120, 3600);
+    $key = str_in('course', 40);
+    $info = air_course_info($key);
+    if (!$info) fail(404, 'not_found', 'Course not found.');
+    air_need_course($info, $uid, $roles);
+    $i = int_in('lesson');
+    $l = $info['lessons'][$i] ?? null;
+    if (!$l || empty($l['questions'])) fail(404, 'not_found', 'This activity has no questions.');
+    air_need_open_section($info, $uid, $key, $i);
+    $ans = input()['answers'] ?? null;
+    if (!is_array($ans) || count($ans) !== count($l['questions'])) fail(422, 'invalid', 'Answer every question.');
+    $right = [];
+    foreach (array_values($l['questions']) as $n => $q) $right[] = is_int($ans[$n]) && $ans[$n] === (int) $q['correct'];
+    $score = count(array_filter($right));
+    $total = count($right);
+    $passed = $score * 100 >= $total * (int) ($info['data']['pass'] ?? 70);
+    $cert = null;
+    if ($passed) {
+        q('INSERT IGNORE INTO airise_progress (user_id, course, lesson, minutes, kind) VALUES (?, ?, ?, ?, ?)', [$uid, $key, $i, $l['min'], $l['kind']]);
+        $cert = air_maybe_certify($uid, $key, $info);
+    }
+    ok(['score' => $score, 'total' => $total, 'passed' => $passed, 'right' => $right, 'pass' => (int) ($info['data']['pass'] ?? 70), 'cert' => $cert]);
+}
+
 function r_air_progress(): never
 {
     [$u, $roles] = air_require('learner', 'trainer', 'admin');
@@ -296,8 +355,10 @@ function r_air_progress(): never
     if ($i < 0 || $i >= count($info['lessons'])) fail(422, 'invalid', 'Lesson not found.');
     $l = $info['lessons'][$i];
     if (!empty(input()['done'])) {
-        // A trainer course's quiz is finished by passing it, not by ticking it.
+        // A trainer course's quiz is finished by passing it, not by ticking it; a practice with questions, by answering them.
         if ($l['kind'] === 'quiz' && isset($info['data'])) fail(409, 'state', 'Pass the quiz to finish this step.');
+        if (!empty($l['questions'])) fail(409, 'state', 'Answer the practice questions to finish this activity.');
+        air_need_open_section($info, $uid, $key, $i);
         q('INSERT IGNORE INTO airise_progress (user_id, course, lesson, minutes, kind) VALUES (?, ?, ?, ?, ?)', [$uid, $key, $i, $l['min'], $l['kind']]);
     } else {
         q('DELETE FROM airise_progress WHERE user_id = ? AND course = ? AND lesson = ?', [$uid, $key, $i]);
@@ -315,6 +376,7 @@ function r_air_quiz(): never
     $info = air_course_info($key);
     if (!$info || empty($info['data']['questions'])) fail(404, 'not_found', 'This course has no quiz.');
     air_need_course($info, $uid, $roles);
+    air_need_open_section($info, $uid, $key, count($info['lessons']) - 1);
     $qs = $info['data']['questions'];
     $ans = input()['answers'] ?? null;
     if (!is_array($ans) || count($ans) !== count($qs)) fail(422, 'invalid', 'Answer every question.');
@@ -366,18 +428,17 @@ function air_clean_course(array $in, int $uid): array
         $ls = [];
         foreach (array_slice(is_array($m['lessons'] ?? null) ? $m['lessons'] : [], 0, 40) as $l) {
             if (!is_array($l)) continue;
-            $ls[] = ['title' => sub_in($l, 'title', 140), 'type' => in_array($l['type'] ?? '', AIR_LESSON_TYPES, true) ? $l['type'] : 'Video',
-                'min' => max(0, min(600, (int) ($l['min'] ?? 0))), 'file' => $files($l['file'] ?? null, 'lesson')];
+            $type = ($l['type'] ?? '') === 'Live session' ? 'Reading' : (in_array($l['type'] ?? '', AIR_LESSON_TYPES, true) ? $l['type'] : 'Video');
+            $file = isset(AIR_LESSON_FILES[$type]) ? $files($l['file'] ?? null, 'lesson') : null;
+            if ($file && !in_array(strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)), AIR_LESSON_FILES[$type], true)) $file = null;
+            $one = ['title' => sub_in($l, 'title', 140), 'type' => $type, 'min' => max(0, min(600, (int) ($l['min'] ?? 0))), 'file' => $file];
+            if ($type === 'Reading') $one['text'] = sub_in($l, 'text', AIR_READING_MAX);
+            if ($type === 'Practice activity') $one['questions'] = air_clean_questions($l['questions'] ?? null, 20);
+            $ls[] = $one;
         }
         $mods[] = ['title' => sub_in($m, 'title', 120), 'lessons' => $ls ?: [['title' => '', 'type' => 'Video', 'min' => 0, 'file' => null]]];
     }
-    $qs = [];
-    foreach (array_slice(is_array($in['questions'] ?? null) ? $in['questions'] : [], 0, 50) as $q) {
-        if (!is_array($q)) continue;
-        $opts = array_map(fn ($o) => is_string($o) ? mb_substr(trim($o), 0, 200) : '', array_slice(array_values((array) ($q['opts'] ?? [])), 0, 4));
-        $opts = array_pad($opts, 4, '');
-        $qs[] = ['text' => sub_in($q, 'text', 300), 'opts' => $opts, 'correct' => max(-1, min(3, (int) ($q['correct'] ?? -1)))];
-    }
+    $qs = air_clean_questions($in['questions'] ?? null, 50);
     $skills = array_values(array_intersect(array_map(fn ($c) => $c[1], array_slice(AIR_SERIES, 0, 9)), array_filter((array) ($in['skills'] ?? []), 'is_string')));
     return [
         'title' => sub_in($in, 'title', 120), 'track' => in_array($in['track'] ?? '', AIR_TRACKS, true) ? $in['track'] : 'Other',
@@ -389,6 +450,19 @@ function air_clean_course(array $in, int $uid): array
     ];
 }
 
+/** Multiple-choice questions as sent by the course builder: text, four options, the index of the right one. */
+function air_clean_questions(mixed $list, int $max): array
+{
+    $qs = [];
+    foreach (array_slice(is_array($list) ? $list : [], 0, $max) as $q) {
+        if (!is_array($q)) continue;
+        $opts = array_map(fn ($o) => is_string($o) ? mb_substr(trim($o), 0, 200) : '', array_slice(array_values((array) ($q['opts'] ?? [])), 0, 4));
+        $opts = array_pad($opts, 4, '');
+        $qs[] = ['text' => sub_in($q, 'text', 300), 'opts' => $opts, 'correct' => max(-1, min(3, (int) ($q['correct'] ?? -1)))];
+    }
+    return $qs;
+}
+
 /** Why a course cannot be sent for review yet, or null. */
 function air_course_problem(array $d): ?string
 {
@@ -398,6 +472,12 @@ function air_course_problem(array $d): ?string
     if ($d['hours'] < 1) return 'Estimate how many hours the course takes.';
     $lessons = array_filter(air_trainer_lessons($d), fn ($l) => $l['kind'] !== 'quiz');
     if (!$lessons) return 'Add at least one lesson with a title.';
+    foreach ($lessons as $l) {
+        if ($l['type'] === 'Reading' && mb_strlen(trim($l['text'])) < 20) return 'Add the reading text for "' . $l['t'] . '" (type or paste it into the box).';
+        foreach ($l['questions'] as $i => $q) {
+            if ($q['text'] === '' || $q['correct'] < 0 || $q['opts'][$q['correct']] === '') return '"' . $l['t'] . '": practice question ' . ($i + 1) . ' needs text and a correct answer.';
+        }
+    }
     foreach ($d['questions'] as $i => $q) {
         if ($q['text'] === '' || $q['correct'] < 0 || $q['opts'][$q['correct']] === '') return 'Question ' . ($i + 1) . ' needs text and a correct answer.';
     }

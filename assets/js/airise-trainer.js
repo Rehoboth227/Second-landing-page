@@ -259,9 +259,26 @@
         toast("Add at least one lesson with a title");
         ok = false;
       }
+      const rows = $$(".lrow", form).filter((r) => $("[data-l=title]", r).value.trim());
+      const noText = rows.find(
+        (r) => $("[data-l=type]", r).value === "Reading" && $("[data-l=text]", r).value.trim().length < 20,
+      );
+      const badPq = rows
+        .filter((r) => $("[data-l=type]", r).value === "Practice activity")
+        .flatMap((r) => $$(".pq", r))
+        .find((q) => !$("[data-q=text]", q).value.trim() || !$("input[type=radio]:checked", q));
+      if (ok && noText) {
+        toast("Type or paste the text for each Reading lesson");
+        $("[data-l=text]", noText).focus();
+        ok = false;
+      } else if (ok && badPq) {
+        toast("Each practice question needs text and a correct answer");
+        badPq.scrollIntoView({ block: "center" });
+        ok = false;
+      }
     }
     if (i === 2) {
-      const qs = $$(".q", form);
+      const qs = $$(".q", qWrap);
       const bad = qs.find((q) => !$("[data-q=text]", q).value.trim() || !$("input[type=radio]:checked", q));
       if (qs.length && bad) {
         toast("Each question needs text and a correct answer");
@@ -363,14 +380,34 @@
 
   // Curriculum builder
   const modWrap = $("[data-modules]");
-  const lessonRow = (l = {}) => `<div class="lrow" draggable="true">
+  // Each lesson type has its own content: Video and Document upload a file, Reading is typed or pasted text, and a
+  // Practice activity is multiple-choice questions learners pass before the next module opens. (Live sessions are
+  // run in Cohorts.)
+  const TYPES = ["Video", "Document", "Reading", "Practice activity"];
+  const ACCEPT = { Video: ".mp4,.m4v,.webm,.mov,.mp3,.m4a,.wav,.ogg", Document: ".pdf,.ppt,.pptx,.doc,.docx" };
+  const DROP_LABEL = { Video: "Upload video or audio", Document: "Upload PDF, slides or Word document" };
+  const pqHtml = (q = { text: "", opts: ["", "", "", ""], correct: -1 }) => {
+    const name = "p" + Date.now() + Math.random().toString(16).slice(2, 8);
+    return `<div class="q pq"><div class="q__head"><b data-pqn></b><input class="inp" data-q="text" type="text" placeholder="Practice question" value="${esc(q.text)}" aria-label="Practice question"><button class="x-btn" type="button" data-del-pq aria-label="Remove question">${ic("trash")}</button></div>
+      <div class="q__opts">${q.opts.map((o, i) => `<label class="q__opt"><input type="radio" name="${name}" ${q.correct === i ? "checked" : ""} aria-label="Mark option ${"ABCD"[i]} correct"><input class="inp" data-q="opt" type="text" placeholder="Option ${"ABCD"[i]}" value="${esc(o)}"></label>`).join("")}</div></div>`;
+  };
+  const lessonRow = (l = {}) => {
+    const type = l.type === "Live session" ? "Reading" : TYPES.includes(l.type) ? l.type : "Video";
+    return `<div class="lrow" draggable="true" data-type="${type}">
       <span class="grip" title="Drag to reorder">${ic("grip")}</span>
       <input class="inp" data-l="title" type="text" placeholder="Lesson title" value="${esc(l.title || "")}" aria-label="Lesson title">
-      <select class="inp" data-l="type" aria-label="Lesson type">${["Video", "Document", "Reading", "Practice activity", "Live session"].map((t) => `<option ${l.type === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <select class="inp" data-l="type" aria-label="Lesson type">${TYPES.map((t) => `<option ${type === t ? "selected" : ""}>${t}</option>`).join("")}</select>
       <input class="inp" data-l="min" type="number" min="1" placeholder="Mins" value="${esc(l.min || "")}" aria-label="Duration in minutes">
       <button class="x-btn" type="button" data-del-lesson aria-label="Remove lesson">${ic("trash")}</button>
-      <div class="lrow__file"><label class="drop"${l.file ? ` data-file='${esc(JSON.stringify(l.file))}'` : ""}>${ic("upload")}<span><b>Upload file</b> · video, PDF, slides or audio</span><input type="file" accept=".mp4,.m4v,.webm,.mov,.mp3,.m4a,.wav,.ogg,.pdf,.ppt,.pptx,.doc,.docx" aria-label="Upload lesson file"></label><div data-files>${l.file ? fileHtml(l.file) : ""}</div></div>
+      <div class="lrow__file" data-part="file" ${ACCEPT[type] ? "" : "hidden"}><label class="drop"${l.file && ACCEPT[type] ? ` data-file='${esc(JSON.stringify(l.file))}'` : ""}>${ic("upload")}<span><b data-drop-label>${DROP_LABEL[type] || DROP_LABEL.Video}</b></span><input type="file" accept="${ACCEPT[type] || ACCEPT.Video}" aria-label="Upload lesson file"></label><div data-files>${l.file && ACCEPT[type] ? fileHtml(l.file) : ""}</div></div>
+      <div class="lrow__file" data-part="text" ${type === "Reading" ? "" : "hidden"}><textarea class="inp" data-l="text" rows="8" placeholder="Type or paste the reading here. Leave a blank line between paragraphs." aria-label="Reading text" style="width:100%;min-height:160px;resize:vertical">${esc(l.text || "")}</textarea></div>
+      <div class="lrow__file" data-part="practice" ${type === "Practice activity" ? "" : "hidden"}>
+        <p class="note" style="margin:0 0 8px">Learners answer these before the next module opens. Select the circle next to each correct answer. They need the course pass mark to finish the activity.</p>
+        <div data-pqs>${(l.questions || []).map(pqHtml).join("")}</div>
+        <button class="btn btn--ghost btn--sm" type="button" data-add-pq>${ic("plus")} Add practice question</button></div>
     </div>`;
+  };
+  const numberPq = (row) => $$("[data-pqn]", row).forEach((b, i) => (b.textContent = "P" + (i + 1)));
   function addModule(m = { title: "", lessons: [{}] }) {
     const d = document.createElement("div");
     d.className = "module";
@@ -379,11 +416,49 @@
       <button class="btn btn--ghost btn--sm" type="button" data-add-lesson style="margin-top:12px">${ic("plus")} Add lesson</button>`;
     modWrap.appendChild(d);
     $$(".drop", d).forEach(bindDrop);
+    $$(".lrow", d).forEach(numberPq);
     number();
   }
   const number = () => $$("[data-mnum]", modWrap).forEach((b, i) => (b.textContent = `Module ${i + 1}`));
   $("[data-add-module]").addEventListener("click", () => addModule());
+  modWrap.addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-l=type]");
+    if (!sel) return;
+    const row = sel.closest(".lrow");
+    const t = sel.value;
+    row.dataset.type = t;
+    $("[data-part=file]", row).hidden = !ACCEPT[t];
+    $("[data-part=text]", row).hidden = t !== "Reading";
+    $("[data-part=practice]", row).hidden = t !== "Practice activity";
+    if (ACCEPT[t]) {
+      const drop = $(".drop", row);
+      $("input[type=file]", drop).accept = ACCEPT[t];
+      $("[data-drop-label]", drop).textContent = DROP_LABEL[t];
+      // A file of the other kind (e.g. a PDF on a lesson switched to Video) doesn't belong any more.
+      const f = drop.dataset.file ? JSON.parse(drop.dataset.file) : null;
+      const ext = f ? "." + String(f.name).split(".").pop().toLowerCase() : "";
+      if (f && !ACCEPT[t].split(",").includes(ext)) {
+        drop.removeAttribute("data-file");
+        $("[data-files]", row).innerHTML = "";
+      }
+    }
+    if (t === "Practice activity" && !$$(".pq", row).length) {
+      $("[data-pqs]", row).insertAdjacentHTML("beforeend", pqHtml());
+      numberPq(row);
+    }
+  });
   modWrap.addEventListener("click", (e) => {
+    if (e.target.closest("[data-add-pq]")) {
+      const row = e.target.closest(".lrow");
+      $("[data-pqs]", row).insertAdjacentHTML("beforeend", pqHtml());
+      numberPq(row);
+      $(".pq:last-child [data-q=text]", row).focus();
+    }
+    if (e.target.closest("[data-del-pq]")) {
+      const row = e.target.closest(".lrow");
+      e.target.closest(".pq").remove();
+      numberPq(row);
+    }
     if (e.target.closest("[data-add-lesson]")) {
       const wrap = $(".lessons-edit", e.target.closest(".module"));
       wrap.insertAdjacentHTML("beforeend", lessonRow());
@@ -406,7 +481,7 @@
   let dragged = null;
   modWrap.addEventListener("dragstart", (e) => {
     const r = e.target.closest(".lrow");
-    if (r && !e.target.closest("input,select,label")) {
+    if (r && !e.target.closest("input,select,label,textarea,.pq")) {
       dragged = r;
       r.style.opacity = ".5";
     }
@@ -452,7 +527,16 @@
         title: $("[data-l=title]", r).value.trim(),
         type: $("[data-l=type]", r).value,
         min: $("[data-l=min]", r).value,
-        file: $(".drop", r).dataset.file ? JSON.parse($(".drop", r).dataset.file) : null,
+        file: ACCEPT[$("[data-l=type]", r).value] && $(".drop", r).dataset.file ? JSON.parse($(".drop", r).dataset.file) : null,
+        text: $("[data-l=type]", r).value === "Reading" ? $("[data-l=text]", r).value : "",
+        questions:
+          $("[data-l=type]", r).value === "Practice activity"
+            ? $$(".pq", r).map((q) => ({
+                text: $("[data-q=text]", q).value.trim(),
+                opts: $$("[data-q=opt]", q).map((o) => o.value.trim()),
+                correct: $$("input[type=radio]", q).findIndex((x) => x.checked),
+              }))
+            : [],
       })),
     }));
     return {

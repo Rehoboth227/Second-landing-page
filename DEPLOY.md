@@ -1020,6 +1020,31 @@ update above), so every server file is from the same version.
 means asking your host to allow `www.rehohub.com/api` in its firewall. "Some of the website's server files are missing"
 means uploading the whole `api` folder again.
 
+## Updating a site that is already live: AiRise practice questions, reading text, no live sessions (7 December 2026, 16:30 WAT)
+
+No database change. Upload `api/index.php`, `api/lib/airise.php`, `assets/js/airise-trainer.js`, `assets/js/airise-app.js`
+and `products/airise/trainer.html`.
+
+**How it works**
+
+- In the course builder (Upload a course → Curriculum, and the Rehohub courses the owner edits), each lesson type now
+  has its own content:
+  - **Video**: upload a video or audio file.
+  - **Document**: upload a PDF, slides or Word document.
+  - **Reading**: type or paste the text into the box; no upload. A blank line starts a new paragraph. Learners see it
+    on the lesson page.
+  - **Practice activity**: write multiple-choice questions (four options, tick the right one), as many as needed.
+  - **Live session** is gone: live classes are run from Cohorts. Lessons saved as Live session in older courses become
+    Reading lessons.
+- **Modules open in order.** A learner must pass every practice activity in a module before the lessons of the next
+  module, and the course quiz, open. Locked lessons show a lock, and the page links to the practice to finish.
+- A practice with questions is finished by answering them, not by ticking "Mark as complete". Learners need the
+  course pass mark, see which answers were right, and can try again as often as they like. The correct answers are
+  never sent to the learner's browser; the server marks them.
+- A course can't be sent for review while a Reading lesson has no text or a practice question has no correct answer.
+- Published courses keep working as they are. To add practice questions to one, edit it; as before, the edit goes
+  for approval and learners keep the approved version until then.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

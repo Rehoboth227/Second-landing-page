@@ -513,14 +513,24 @@
     $("[data-c-hours]").textContent = `About ${c.hours} ${c.n === 10 ? "days" : "hours"}`;
     $("[data-curr-title]").textContent = c.title;
 
+    // Sections open in order: every practice activity in a module must be done before the next module (and the quiz).
+    const blocker = (i) => {
+      if (!T) return null;
+      const l = lessons[i];
+      return (
+        lessons.find(
+          (p, j) => p.kind === "practice" && !done.has(j) && (l.kind === "quiz" ? j < i : p.mi < l.mi),
+        ) || null
+      );
+    };
     const list = $("[data-lessons]");
     const quizList = $("[data-quizzes]");
     function renderList() {
       const row = (
         l,
         i,
-      ) => `<li><button class="lesson ${l.kind === "practice" ? "lesson--practice" : l.kind === "quiz" ? "lesson--quiz" : ""} ${done.has(i) ? "is-done" : ""}" type="button" data-i="${i}" ${i === cur ? 'aria-current="true"' : ""}>
-          ${ic(done.has(i) ? "check-circle" : l.kind === "quiz" ? "help" : l.kind === "practice" ? "edit" : "play-circle")}<span>${esc(l.t)}</span><em>${l.min} mins</em></button></li>`;
+      ) => `<li><button class="lesson ${l.kind === "practice" ? "lesson--practice" : l.kind === "quiz" ? "lesson--quiz" : ""} ${done.has(i) ? "is-done" : ""}" type="button" data-i="${i}" ${i === cur ? 'aria-current="true"' : ""} ${blocker(i) ? 'style="opacity:.55" title="Finish the practice in the module before"' : ""}>
+          ${ic(done.has(i) ? "check-circle" : blocker(i) ? "lock" : l.kind === "quiz" ? "help" : l.kind === "practice" ? "edit" : "play-circle")}<span>${esc(l.t)}</span><em>${l.min} mins</em></button></li>`;
       list.innerHTML = lessons.map((l, i) => (l.kind === "quiz" ? "" : row(l, i))).join("");
       quizList.innerHTML =
         lessons.map((l, i) => (l.kind === "quiz" ? row(l, i) : "")).join("") ||
@@ -542,9 +552,30 @@
       return `<div>
           ${letters.length ? `<div class="stage__letters" aria-hidden="true">${letters.map((ch, i) => `<b class="${l.step === i ? "on" : ""}">${ch}</b>`).join("")}</div>` : ""}
           <p class="stage__title">${esc(l.t)}</p>
-          <p style="opacity:.8;margin:6px 0 0">${l.kind === "quiz" ? "Answer the questions below." : l.kind === "practice" ? "Practice activity: work through it below, then mark it complete." : T ? "Work through this lesson, then mark it complete." : "The lesson video is being recorded. Use the notes below, then mark it complete."}</p>
+          <p style="opacity:.8;margin:6px 0 0">${l.kind === "quiz" ? "Answer the questions below." : l.kind === "practice" ? (l.questions && l.questions.length ? "Practice activity: answer the questions below to finish it and open the next module." : "Practice activity: work through it below, then mark it complete.") : l.type === "Reading" ? "Read the text below, then mark it complete." : T ? "Work through this lesson, then mark it complete." : "The lesson video is being recorded. Use the notes below, then mark it complete."}</p>
         </div>`;
     }
+    // A reading lesson: the trainer's text, paragraph by paragraph (plain text, never HTML).
+    const readingHtml = (t) =>
+      `<div class="reading" style="margin-top:14px;line-height:1.7;font-size:16px;max-width:72ch">${String(t)
+        .split(/\n\s*\n/)
+        .map((para) => `<p style="margin:0 0 14px">${esc(para.trim()).replace(/\n/g, "<br>")}</p>`)
+        .join("")}</div>`;
+    const practiceHtml = (l) =>
+      `<form data-practice class="stack" style="display:grid;gap:14px;margin-top:12px">${l.questions
+        .map(
+          (q, i) =>
+            `<fieldset class="card" style="padding:14px;border:1px solid var(--line,#e5e7eb)" data-qi="${i}"><legend style="font-weight:700;padding:0 4px">P${i + 1}. ${esc(q.text)}</legend>${q.opts
+              .map((o, k) =>
+                o
+                  ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="radio" name="p${i}" value="${k}"> ${esc(o)}</label>`
+                  : "",
+              )
+              .join("")}</fieldset>`,
+        )
+        .join("")}
+        <p data-practice-out>${done.has(cur) ? "You've passed this practice." : `You need ${c.pass}% to pass. You can try again as often as you like.`}</p>
+        <button class="btn btn--gold" style="justify-self:start">Check my answers</button></form>`;
     function quizHtml() {
       const best = ST.quizzes
         .filter((q) => q.course === c.slug)
@@ -594,15 +625,30 @@
       const stepText = T
         ? l.kind === "quiz"
           ? `Multiple choice, marked by AiRise. Pass with ${c.pass}% to finish the course and earn your certificate.`
-          : `Module: <b>${esc(l.module)}</b> · ${esc(l.type)}${l.file ? " · " + esc(l.file.name) : ""}. Work through it, then mark it complete.`
+          : `Module: <b>${esc(l.module)}</b> · ${esc(l.type)}${l.file ? " · " + esc(l.file.name) : ""}. ${l.questions && l.questions.length ? "Answer the practice questions; passing finishes it and opens the next module." : "Work through it, then mark it complete."}`
         : l.step !== undefined
           ? `This lesson covers <b>${esc(c.steps[l.step])}</b>, step ${l.step + 1} of ${c.steps.length} in ${c.model === "HACK" ? "The Hack" : c.model}. Watch the lesson, try the practice activity with your accountability partner, then answer the four check questions.`
           : l.kind === "quiz"
             ? "Section A has 10 multiple-choice questions (10 minutes, closed book). Section B asks you to apply the model to a realistic scenario (20 minutes). You need 14 out of 20 to pass; 18 or more is a distinction. Sit it with your instructor, then mark it complete."
             : "Work through this activity on a real situation from your work or study. Keep notes in your journal; you'll use them in your portfolio.";
-      $("[data-l-body]").innerHTML = stepText + (T && l.kind === "quiz" ? quizHtml() : "");
+      const lock = blocker(cur);
+      if (lock) {
+        $("[data-l-body]").innerHTML =
+          `<div class="note" style="margin-top:6px">${ic("lock")} This opens once you finish the practice <b>${esc(lock.t)}</b> in ${esc(lock.module)}. <button class="btn btn--gold btn--sm" type="button" data-go="${lessons.indexOf(lock)}">Go to the practice</button></div>`;
+        $("[data-complete]").style.display = "none";
+        $("[data-prev]").disabled = cur === 0;
+        $("[data-next]").disabled = cur === lessons.length - 1;
+        renderList();
+        return;
+      }
+      const hasPq = T && l.kind === "practice" && l.questions && l.questions.length;
+      $("[data-l-body]").innerHTML =
+        stepText +
+        (T && l.kind === "quiz" ? quizHtml() : "") +
+        (T && l.type === "Reading" && l.text ? readingHtml(l.text) : "") +
+        (hasPq ? practiceHtml(l) : "");
       const btn = $("[data-complete]");
-      const quizOnly = T && l.kind === "quiz";
+      const quizOnly = (T && l.kind === "quiz") || hasPq;
       btn.style.display = quizOnly ? "none" : "";
       btn.disabled = quizOnly;
       btn.innerHTML = done.has(cur) ? `${ic("check")} Completed` : `${ic("check")} Mark as complete`;
@@ -625,6 +671,8 @@
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".lesson[data-i]");
       if (b) go(Number(b.dataset.i));
+      const g = e.target.closest("[data-go]");
+      if (g) go(Number(g.dataset.go));
       if (e.target.closest("[data-buy]"))
         RH.payOnline({ purpose: "airise_course", id: Number(String(c.slug).slice(1)) });
     });
@@ -644,6 +692,40 @@
         toast(er.message);
       }
       btn.disabled = false;
+    });
+    document.addEventListener("submit", async (e) => {
+      const f = e.target.closest("[data-practice]");
+      if (!f) return;
+      e.preventDefault();
+      const l = lessons[cur];
+      const answers = l.questions.map((_, i) => {
+        const x = f.querySelector(`[name=p${i}]:checked`);
+        return x ? Number(x.value) : -1;
+      });
+      if (answers.includes(-1)) return toast("Answer every question first.");
+      f.querySelector("button").disabled = true;
+      try {
+        const r = await api("airise/practice", { course: c.slug, lesson: cur, answers });
+        f.querySelectorAll("[data-mark]").forEach((x) => x.remove());
+        r.right.forEach((ok, i) => {
+          const fs = f.querySelector(`[data-qi="${i}"]`);
+          fs.style.borderColor = ok ? "#16a34a" : "#dc2626";
+          fs.insertAdjacentHTML(
+            "beforeend",
+            `<small data-mark style="display:block;margin-top:6px;color:${ok ? "#15803d" : "#b91c1c"}">${ok ? "Correct" : "Not quite"}</small>`,
+          );
+        });
+        f.querySelector("[data-practice-out]").innerHTML =
+          `You scored <b>${r.score}/${r.total}</b>. ${r.passed ? "Practice passed. The next module is open." : `You need ${r.pass}% to pass. Review the module and try again.`}`;
+        if (r.passed) {
+          done.add(cur);
+          celebrate(r.cert);
+          renderList();
+        } else f.querySelector("button").disabled = false;
+      } catch (er) {
+        toast(er.message);
+        f.querySelector("button").disabled = false;
+      }
     });
     document.addEventListener("submit", async (e) => {
       const f = e.target.closest("[data-quiz]");

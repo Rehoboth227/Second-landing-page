@@ -191,6 +191,7 @@ $routes = [
     'GET airise/file' => 'r_air_file',
     'POST airise/progress' => 'r_air_progress',
     'POST airise/quiz' => 'r_air_quiz',
+    'POST airise/practice' => 'r_air_practice',
     'POST airise/course' => 'r_air_course_save',
     'POST airise/upload/start' => 'r_air_upload_start',
     'POST airise/upload/chunk' => 'r_air_upload_chunk',
