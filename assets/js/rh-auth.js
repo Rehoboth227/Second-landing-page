@@ -122,7 +122,9 @@
       throw new ApiError(
         res.status === 404 || location.protocol === "file:"
           ? "Accounts work on the live website only (the account service is not installed here)."
-          : "The server sent an unexpected response. Please try again.",
+          : [403, 406, 429, 503].includes(res.status)
+            ? `The web host blocked this request before it reached Rehohub (error ${res.status}). Wait a minute and try again; if it keeps happening, ask the host to check its firewall (ModSecurity / Imunify360) for www.rehohub.com/api.`
+            : `The server sent an unexpected response (error ${res.status}). Please try again; if it keeps happening, the details are in cPanel > Errors.`,
         "unavailable",
       );
     }

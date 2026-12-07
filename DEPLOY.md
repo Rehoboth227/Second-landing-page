@@ -992,6 +992,34 @@ No database change. Upload `api/lib/greenfed.php`, `assets/js/greenfed-app.js`, 
 - A new item that was never approved (customers never saw it) is deleted straight away.
 - To take an item off sale for a while without deleting it, edit it and untick **On sale** instead.
 
+## Updating a site that is already live: no limits for admins and sellers, clearer server errors (7 December 2026, 10:30 WAT)
+
+No database change. Upload `api/index.php`, `api/lib/core.php` and `assets/js/rh-auth.js`. Upload `api/lib/greenfed.php`,
+`assets/js/greenfed-app.js`, `assets/js/account.js` and `account/admin.html` too if you haven't yet (the item-delete
+update above), so every server file is from the same version.
+
+**How it works**
+
+- **Administrators** (of any product) and **super administrators** are no longer held by any everyday limit: uploading
+  pictures, adding and editing items, approving and sending back, and the overall "changes per 10 minutes" safety net.
+- **AiPay sellers** are no longer held by the limits on uploading pictures and files, adding products, handling orders
+  and the overall safety net.
+- These limits still apply to everyone, admins included, because they protect accounts and money: signing in,
+  registering, email checks, password reset and change, first setup, invitations, starting payments and payouts.
+- Customers keep their limits.
+- **"The server sent an unexpected response"** meant the server replied with something that wasn't a Rehohub answer.
+  Rehohub's own limits never cause it; they say "Too many attempts. Please wait a few minutes". Now:
+  - a server crash (out of memory or time, or a server file missing, duplicated or cut short during upload) replies with
+    a plain explanation of what to do;
+  - text with broken characters can no longer blank out a reply;
+  - if the web host's firewall blocks a request (ModSecurity / Imunify360 on cPanel), the screen says so, with the error
+    number to give the host;
+  - any other case shows the error number, and the details are in cPanel > Errors.
+
+**If the Approvals error comes back after uploading:** note the new message. "The web host blocked this request"
+means asking your host to allow `www.rehohub.com/api` in its firewall. "Some of the website's server files are missing"
+means uploading the whole `api` folder again.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

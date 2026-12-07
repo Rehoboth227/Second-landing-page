@@ -83,7 +83,15 @@ function send(int $status, array $data): never
 {
     http_response_code($status);
     if (function_exists('app_session_header')) app_session_header();
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    // Text with broken characters (e.g. pasted from another program) must never turn the reply into an empty page.
+    $out = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    if ($out === false) {
+        error_log('Rehohub API: could not encode a reply: ' . json_last_error_msg());
+        http_response_code(500);
+        $out = '{"ok":false,"error":"server","message":"Something went wrong. Please try again."}';
+    }
+    $GLOBALS['rh_replied'] = true;
+    echo $out;
     exit;
 }
 
@@ -448,8 +456,34 @@ function clean_details(string $role, mixed $raw): array
 }
 
 // ------------------------------------------------------------------ rate limiting
+/*
+ * Who works without the everyday limits. Administrators (any product) and super administrators manage the site, and
+ * AiPay sellers run businesses on it, so bulk work (uploading, approving, editing many items) is never slowed down.
+ * The limits that protect sign-in, accounts and money stay for everyone (RATE_LIMIT_ALWAYS).
+ */
+const RATE_LIMIT_ALWAYS = ['register', 'register-email', 'verify', 'resend', 'resend-email', 'login', 'forgot', 'forgot-email',
+    'reset', 'pwchange', 'setup', 'invite-check', 'invite-accept', 'social-start', 'social-cb',
+    'pay-start', 'pay-return', 'air-payout', 'am-payout', 'am-topup', 'aipay-fee'];
+const RATE_LIMIT_SELLER_FREE = ['post', 'aipay-image', 'aipay-product', 'aipay-file', 'aipay-sale-act', 'aipay-order-act', 'appdoc'];
+
+function rate_limit_exempt(string $bucket): bool
+{
+    $name = strstr($bucket, ':', true) ?: $bucket;
+    if (in_array($name, RATE_LIMIT_ALWAYS, true)) return false;
+    $uid = (int) ($_SESSION['uid'] ?? 0);
+    if ($uid <= 0) return false;
+    static $kind = [];
+    $kind[$uid] ??= (function () use ($uid): string {
+        $rows = q("SELECT product, role FROM memberships WHERE user_id = ? AND status = 'approved' AND role IN ('admin', 'merchant')", [$uid])->fetchAll();
+        if (array_filter($rows, fn ($r) => $r['role'] === 'admin')) return 'admin';
+        return array_filter($rows, fn ($r) => $r['product'] === 'aipay' && $r['role'] === 'merchant') ? 'seller' : '';
+    })();
+    return $kind[$uid] === 'admin' || ($kind[$uid] === 'seller' && in_array($name, RATE_LIMIT_SELLER_FREE, true));
+}
+
 function rate_limit(string $bucket, int $max, int $windowSeconds): void
 {
+    if (rate_limit_exempt($bucket)) return;
     $key = substr(hash('sha256', $bucket), 0, 64);
     $r = row('SELECT hits, window_start FROM rate_limits WHERE bucket = ?', [$key]);
     $now = time();

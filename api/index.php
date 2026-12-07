@@ -15,6 +15,22 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 error_reporting(E_ALL);
 
+// Errors PHP can't hand to the exception handler below (running out of memory or time, a file uploaded twice or cut short)
+// would otherwise leave an empty page and the screen could only say "unexpected response". Explain them instead.
+register_shutdown_function(function () {
+    $e = error_get_last();
+    if (!empty($GLOBALS['rh_replied']) || !$e || !in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) return;
+    $m = (string) $e['message'];
+    [$code, $msg] = str_contains($m, 'Allowed memory size') || str_contains($m, 'Maximum execution time')
+        ? ['server_busy', 'The server ran out of memory or time for this request. Please try again; if it keeps happening, the error log (cPanel > Errors) has the details.']
+        : ['server_files', 'Some of the website\'s server files are missing, duplicated or out of date. Upload all the files in the api folder again.'];
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo json_encode(['ok' => false, 'error' => $code, 'message' => $msg]);
+});
+
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/uploads.php';
 require __DIR__ . '/lib/aipay.php';
@@ -40,6 +56,7 @@ set_exception_handler(function (Throwable $e) {
         http_response_code(500);
     }
     [$code, $msg] = explain_failure($e);
+    $GLOBALS['rh_replied'] = true;
     echo json_encode(['ok' => false, 'error' => $code, 'message' => $msg]);
 });
 
