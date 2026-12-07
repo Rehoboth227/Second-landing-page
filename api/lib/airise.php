@@ -62,7 +62,82 @@ const AIR_CAREERS = [
 const AIR_LESSON_TYPES = ['Video', 'Document', 'Reading', 'Practice activity']; // live sessions run in cohorts (airise_hub.php)
 // What each lesson type may carry as an uploaded file. Reading is typed (or pasted) text; practice is questions.
 const AIR_LESSON_FILES = ['Video' => ['mp4', 'm4v', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'ogg'], 'Document' => ['pdf', 'ppt', 'pptx', 'doc', 'docx']];
-const AIR_READING_MAX = 30000;
+const AIR_READING_MAX = 30000;   // characters of reading text
+const AIR_READING_HTML_MAX = 120000; // characters of formatted reading (tags included)
+// Formatting a reading lesson may use. Anything else (scripts, links, pictures, styles, classes) is removed.
+const AIR_READING_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'h3', 'h4', 'blockquote',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr'];
+
+/** Plain text to safe paragraphs (older reading lessons, and text typed before formatting existed). */
+function air_text_to_html(string $t): string
+{
+    $paras = preg_split('/\n\s*\n/', trim($t)) ?: [];
+    return implode('', array_map(fn ($x) => '<p>' . nl2br(htmlspecialchars(trim($x), ENT_QUOTES, 'UTF-8'), false) . '</p>', array_filter($paras, fn ($x) => trim($x) !== '')));
+}
+
+/**
+ * Formatted reading text from the course builder, reduced to AIR_READING_TAGS with no attributes except a table cell's
+ * colspan/rowspan. Text pasted from Word or Google Docs keeps its bold, lists and tables and loses everything else.
+ */
+function air_clean_html(string $html): string
+{
+    $html = mb_substr($html, 0, AIR_READING_HTML_MAX * 2);
+    if (trim($html) === '') return '';
+    if (!class_exists('DOMDocument')) {
+        // Servers without PHP's DOM extension: keep the allowed tags and strip every attribute.
+        $out = strip_tags($html, '<' . implode('><', AIR_READING_TAGS) . '>');
+        return mb_substr((string) preg_replace('/<(\/?)([a-z0-9]+)\b[^>]*>/i', '<$1$2>', $out), 0, AIR_READING_HTML_MAX);
+    }
+    $doc = new DOMDocument();
+    $prev = libxml_use_internal_errors(true);
+    $doc->loadHTML('<?xml encoding="UTF-8"><div id="rh-root">' . $html . '</div>', LIBXML_NONET | LIBXML_NOBLANKS);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prev);
+    $root = $doc->getElementById('rh-root');
+    if (!$root) return '';
+    $rename = ['h1' => 'h3', 'h2' => 'h3', 'h5' => 'h4', 'h6' => 'h4', 'div' => 'p', 'section' => 'p', 'article' => 'p'];
+    $walk = function (DOMNode $node) use (&$walk, $rename): string {
+        $out = '';
+        foreach ($node->childNodes as $c) {
+            if ($c instanceof DOMText) {
+                $out .= htmlspecialchars($c->nodeValue ?? '', ENT_QUOTES, 'UTF-8');
+                continue;
+            }
+            if (!$c instanceof DOMElement) continue; // comments, processing instructions
+            $tag = strtolower($c->tagName);
+            if (in_array($tag, ['script', 'style', 'iframe', 'object', 'embed', 'template', 'svg', 'math', 'head', 'title', 'meta', 'link', 'noscript'], true)) continue;
+            $tag = $rename[$tag] ?? $tag;
+            $inner = $walk($c);
+            if (!in_array($tag, AIR_READING_TAGS, true)) {
+                $out .= $inner; // keep the words, drop the tag (span, font, a, ...)
+                continue;
+            }
+            if ($tag === 'br' || $tag === 'hr') {
+                $out .= "<$tag>";
+                continue;
+            }
+            $attr = '';
+            if ($tag === 'td' || $tag === 'th') {
+                foreach (['colspan', 'rowspan'] as $a) {
+                    $v = (int) $c->getAttribute($a);
+                    if ($v > 1 && $v <= 20) $attr .= " $a=\"$v\"";
+                }
+            }
+            $out .= "<$tag$attr>$inner</$tag>";
+        }
+        return $out;
+    };
+    $out = $walk($root);
+    // Empty paragraphs and leftover runs of line breaks from pasted documents.
+    $out = (string) preg_replace(['#<p>(\s|&nbsp;|<br>)*</p>#u', '#(<br>\s*){3,}#'], ['', '<br><br>'], $out);
+    return mb_substr($out, 0, AIR_READING_HTML_MAX);
+}
+
+/** A reading lesson's formatted text: the saved formatting, or older plain text turned into paragraphs. */
+function air_reading_html(array $l): string
+{
+    return !empty($l['html']) ? (string) $l['html'] : air_text_to_html((string) ($l['text'] ?? ''));
+}
 const AIR_TRACKS = ['Employability skill', 'Career readiness', 'Technical skill', 'Entrepreneurship', 'Other'];
 const AIR_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
@@ -145,12 +220,13 @@ function air_trainer_lessons(array $d): array
                 'kind' => $type === 'Practice activity' ? 'practice' : 'video', 'min' => max(1, (int) ($l['min'] ?? 0) ?: 10),
                 'file' => isset(AIR_LESSON_FILES[$type]) ? ($l['file'] ?? null) : null,
                 'text' => $type === 'Reading' ? (string) ($l['text'] ?? '') : '',
+                'html' => $type === 'Reading' ? air_reading_html($l) : '',
                 'questions' => $type === 'Practice activity' ? array_values($l['questions'] ?? []) : []];
         }
     }
     if (!empty($d['questions'])) {
         $nq = count($d['questions']);
-        $out[] = ['t' => "Course quiz: $nq " . ($nq === 1 ? 'question' : 'questions') . ' (' . (int) $d['pass'] . '% to pass)', 'kind' => 'quiz', 'min' => max(5, count($d['questions']) * 2), 'file' => null, 'text' => '', 'questions' => []];
+        $out[] = ['t' => "Course quiz: $nq " . ($nq === 1 ? 'question' : 'questions') . ' (' . (int) $d['pass'] . '% to pass)', 'kind' => 'quiz', 'min' => max(5, count($d['questions']) * 2), 'file' => null, 'text' => '', 'html' => '', 'questions' => []];
     }
     return $out;
 }
@@ -168,7 +244,7 @@ function air_public_course(array $c, bool $withLessons = true, bool $open = true
         // Learners never receive the answers to practice questions; they are marked on the server (airise/practice).
         $out['lessons'] = array_map(fn ($l) => $open
             ? array_merge($l, ['questions' => array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $l['questions'] ?? [])])
-            : array_merge($l, ['file' => null, 'text' => '', 'questions' => []]), air_trainer_lessons($d));
+            : array_merge($l, ['file' => null, 'text' => '', 'html' => '', 'questions' => []]), air_trainer_lessons($d));
         $out['questions'] = $open ? array_map(fn ($q) => ['text' => $q['text'], 'opts' => $q['opts']], $d['questions'] ?? []) : [];
         $out['scenario'] = $open ? ($d['scenario'] ?? '') : '';
         $out['locked'] = !$open;
@@ -432,7 +508,13 @@ function air_clean_course(array $in, int $uid): array
             $file = isset(AIR_LESSON_FILES[$type]) ? $files($l['file'] ?? null, 'lesson') : null;
             if ($file && !in_array(strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)), AIR_LESSON_FILES[$type], true)) $file = null;
             $one = ['title' => sub_in($l, 'title', 140), 'type' => $type, 'min' => max(0, min(600, (int) ($l['min'] ?? 0))), 'file' => $file];
-            if ($type === 'Reading') $one['text'] = sub_in($l, 'text', AIR_READING_MAX);
+            if ($type === 'Reading') {
+                // Formatted text from the editor; plain text (older screens, the apps) still works.
+                $html = air_clean_html(is_string($l['html'] ?? null) ? $l['html'] : '');
+                if ($html === '') $html = air_text_to_html(sub_in($l, 'text', AIR_READING_MAX));
+                $one['html'] = $html;
+                $one['text'] = mb_substr(trim(html_entity_decode(strip_tags(str_replace(['</p>', '<br>', '</li>', '</td>', '</th>', '</tr>'], ["\n\n", "\n", "\n", ' ', ' ', "\n"], $html)), ENT_QUOTES, 'UTF-8')), 0, AIR_READING_MAX);
+            }
             if ($type === 'Practice activity') $one['questions'] = air_clean_questions($l['questions'] ?? null, 20);
             $ls[] = $one;
         }
@@ -473,7 +555,7 @@ function air_course_problem(array $d): ?string
     $lessons = array_filter(air_trainer_lessons($d), fn ($l) => $l['kind'] !== 'quiz');
     if (!$lessons) return 'Add at least one lesson with a title.';
     foreach ($lessons as $l) {
-        if ($l['type'] === 'Reading' && mb_strlen(trim($l['text'])) < 20) return 'Add the reading text for "' . $l['t'] . '" (type or paste it into the box).';
+        if ($l['type'] === 'Reading' && mb_strlen(trim($l['text'])) < 20 && !str_contains($l['html'], '<table')) return 'Add the reading text for "' . $l['t'] . '" (type or paste it into the box).';
         foreach ($l['questions'] as $i => $q) {
             if ($q['text'] === '' || $q['correct'] < 0 || $q['opts'][$q['correct']] === '') return '"' . $l['t'] . '": practice question ' . ($i + 1) . ' needs text and a correct answer.';
         }

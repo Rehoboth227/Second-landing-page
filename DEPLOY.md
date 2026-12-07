@@ -1045,6 +1045,25 @@ and `products/airise/trainer.html`.
 - Published courses keep working as they are. To add practice questions to one, edit it; as before, the edit goes
   for approval and learners keep the approved version until then.
 
+## Updating a site that is already live: AiRise reading formatting (7 December 2026, 17:45 WAT)
+
+Trainers can now format a Reading lesson: bold, italic, underline, headings, bulleted and numbered lists, quotes and tables (with buttons to add or remove rows and columns). Text pasted from Word or Google Docs keeps its bold, italics, lists and tables. Learners see the formatted page.
+
+Upload these files (replace the old ones):
+
+- `api/lib/airise.php`
+- `assets/js/airise-trainer.js`
+- `assets/js/airise-app.js`
+- `assets/css/airise-app.css`
+
+No database change.
+
+How it works:
+
+- In the curriculum step, a Reading lesson now has a toolbar above its text box. Select text and press B, I or U. Use H/h for headings, • List or 1. List for lists, and ▦ Table to add a table. Inside a table, + Row / + Col add a row or column and − Row / − Col remove one.
+- Only safe formatting is kept: paragraphs, bold, italics, underline, headings, lists, quotes, lines and tables. Scripts, images, links, colours and other styles are removed twice: once in the browser and again on the server before saving. Learners' pages clean it a third time before showing it.
+- A plain-text copy is saved with each lesson. Reading lessons written before this update still show as before, and they open in the editor as ordinary paragraphs.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

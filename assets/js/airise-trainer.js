@@ -261,7 +261,10 @@
       }
       const rows = $$(".lrow", form).filter((r) => $("[data-l=title]", r).value.trim());
       const noText = rows.find(
-        (r) => $("[data-l=type]", r).value === "Reading" && $("[data-l=text]", r).value.trim().length < 20,
+        (r) =>
+          $("[data-l=type]", r).value === "Reading" &&
+          $("[data-l=html]", r).innerText.trim().length < 20 &&
+          !$("[data-l=html] table", r),
       );
       const badPq = rows
         .filter((r) => $("[data-l=type]", r).value === "Practice activity")
@@ -269,7 +272,7 @@
         .find((q) => !$("[data-q=text]", q).value.trim() || !$("input[type=radio]:checked", q));
       if (ok && noText) {
         toast("Type or paste the text for each Reading lesson");
-        $("[data-l=text]", noText).focus();
+        $("[data-l=html]", noText).focus();
         ok = false;
       } else if (ok && badPq) {
         toast("Each practice question needs text and a correct answer");
@@ -400,13 +403,117 @@
       <input class="inp" data-l="min" type="number" min="1" placeholder="Mins" value="${esc(l.min || "")}" aria-label="Duration in minutes">
       <button class="x-btn" type="button" data-del-lesson aria-label="Remove lesson">${ic("trash")}</button>
       <div class="lrow__file" data-part="file" ${ACCEPT[type] ? "" : "hidden"}><label class="drop"${l.file && ACCEPT[type] ? ` data-file='${esc(JSON.stringify(l.file))}'` : ""}>${ic("upload")}<span><b data-drop-label>${DROP_LABEL[type] || DROP_LABEL.Video}</b></span><input type="file" accept="${ACCEPT[type] || ACCEPT.Video}" aria-label="Upload lesson file"></label><div data-files>${l.file && ACCEPT[type] ? fileHtml(l.file) : ""}</div></div>
-      <div class="lrow__file" data-part="text" ${type === "Reading" ? "" : "hidden"}><textarea class="inp" data-l="text" rows="8" placeholder="Type or paste the reading here. Leave a blank line between paragraphs." aria-label="Reading text" style="width:100%;min-height:160px;resize:vertical">${esc(l.text || "")}</textarea></div>
+      <div class="lrow__file" data-part="text" ${type === "Reading" ? "" : "hidden"}>${rteHtml(l)}</div>
       <div class="lrow__file" data-part="practice" ${type === "Practice activity" ? "" : "hidden"}>
         <p class="note" style="margin:0 0 8px">Learners answer these before the next module opens. Select the circle next to each correct answer. They need the course pass mark to finish the activity.</p>
         <div data-pqs>${(l.questions || []).map(pqHtml).join("")}</div>
         <button class="btn btn--ghost btn--sm" type="button" data-add-pq>${ic("plus")} Add practice question</button></div>
     </div>`;
   };
+  // ---- Reading lessons: a small formatting editor (bold, italic, headings, lists, quote, tables).
+  // What it produces is cleaned here and again on the server, which keeps only the same safe formatting.
+  const RT_TAGS = ["P", "BR", "B", "STRONG", "I", "EM", "U", "UL", "OL", "LI", "H3", "H4", "BLOCKQUOTE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "HR"];
+  const RT_RENAME = { H1: "H3", H2: "H3", H5: "H4", H6: "H4", DIV: "P", SECTION: "P", ARTICLE: "P" };
+  const RT_DROP = ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH", "HEAD", "TITLE", "META", "LINK", "NOSCRIPT", "IMG", "VIDEO", "AUDIO"];
+  function cleanRich(html) {
+    const src = new DOMParser().parseFromString(`<div>${html || ""}</div>`, "text/html").body.firstChild;
+    const out = document.createElement("div");
+    const walk = (from, to) => {
+      from.childNodes.forEach((n) => {
+        if (n.nodeType === 3) return to.appendChild(document.createTextNode(n.nodeValue));
+        if (n.nodeType !== 1 || RT_DROP.includes(n.tagName)) return;
+        // Word and Google Docs mark bold and italic with styles: keep them as tags.
+        const st = n.getAttribute("style") || "";
+        let tag = RT_RENAME[n.tagName] || n.tagName;
+        if (tag === "SPAN" && /font-weight:\s*(bold|[6-9]00)/i.test(st)) tag = "B";
+        else if (tag === "SPAN" && /font-style:\s*italic/i.test(st)) tag = "I";
+        if (n.tagName === "B" && /font-weight:\s*normal/i.test(st)) tag = "SPAN"; // Google Docs wraps everything in <b style="font-weight:normal">
+        if (!RT_TAGS.includes(tag)) return walk(n, to);
+        const el = document.createElement(tag);
+        if (tag === "TD" || tag === "TH")
+          ["colspan", "rowspan"].forEach((a) => {
+            const v = parseInt(n.getAttribute(a), 10);
+            if (v > 1 && v <= 20) el.setAttribute(a, v);
+          });
+        to.appendChild(el);
+        walk(n, el);
+      });
+    };
+    walk(src, out);
+    out.querySelectorAll("p").forEach((p) => !p.textContent.trim() && !p.querySelector("br,table") && p.remove());
+    return out.innerHTML;
+  }
+  const textToRich = (t) =>
+    String(t || "")
+      .split(/\n\s*\n/)
+      .filter((x) => x.trim())
+      .map((x) => `<p>${esc(x.trim()).replace(/\n/g, "<br>")}</p>`)
+      .join("");
+  const RT_BTNS = [
+    ["bold", "<b>B</b>", "Bold (Ctrl+B)"],
+    ["italic", "<i>I</i>", "Italic (Ctrl+I)"],
+    ["underline", "<u>U</u>", "Underline (Ctrl+U)"],
+    ["|"],
+    ["h3", "H", "Heading"],
+    ["h4", "h", "Small heading"],
+    ["p", "¶", "Normal text"],
+    ["|"],
+    ["insertUnorderedList", "• List", "Bulleted list"],
+    ["insertOrderedList", "1. List", "Numbered list"],
+    ["quote", "❝", "Quote"],
+    ["|"],
+    ["table", "▦ Table", "Insert a table"],
+    ["row", "+ Row", "Add a row below"],
+    ["col", "+ Col", "Add a column to the right"],
+    ["delrow", "− Row", "Delete this row"],
+    ["delcol", "− Col", "Delete this column"],
+    ["|"],
+    ["removeFormat", "Clear", "Clear formatting"],
+    ["undo", "↶", "Undo"],
+    ["redo", "↷", "Redo"],
+  ];
+  const rteHtml = (l) => `<div class="rte"><div class="rte__bar" role="toolbar" aria-label="Formatting">${RT_BTNS.map((b) =>
+    b[0] === "|" ? '<span class="sep" aria-hidden="true"></span>' : `<button type="button" data-rt="${b[0]}" title="${b[2]}" aria-label="${b[2]}">${b[1]}</button>`,
+  ).join("")}</div><div class="rte__area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Reading text" data-l="html" data-placeholder="Type or paste the reading here. Use the toolbar for bold, headings, lists and tables.">${cleanRich(l.html || textToRich(l.text))}</div></div>`;
+  function rtCommand(area, cmd) {
+    area.focus();
+    const sel = getSelection();
+    const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    const cell = node && area.contains(node) ? node.closest("td,th") : null;
+    const block = { h3: "<h3>", h4: "<h4>", p: "<p>", quote: "<blockquote>" };
+    if (block[cmd]) return document.execCommand("formatBlock", false, block[cmd]);
+    if (cmd === "table") {
+      const head = `<tr><th>Heading</th><th>Heading</th><th>Heading</th></tr>`;
+      const row = `<tr><td><br></td><td><br></td><td><br></td></tr>`;
+      return document.execCommand("insertHTML", false, `<table><thead>${head}</thead><tbody>${row}${row}</tbody></table><p><br></p>`);
+    }
+    if (["row", "col", "delrow", "delcol"].includes(cmd)) {
+      if (!cell) return toast("Click inside a table cell first");
+      const tr = cell.parentElement;
+      const table = cell.closest("table");
+      const i = [...tr.children].indexOf(cell);
+      if (cmd === "row") {
+        const n = tr.cloneNode(false);
+        [...tr.children].forEach(() => n.appendChild(Object.assign(document.createElement("td"), { innerHTML: "<br>" })));
+        (tr.parentElement.tagName === "THEAD" ? table.tBodies[0] || table.appendChild(document.createElement("tbody")) : tr.parentElement).insertBefore(
+          n,
+          tr.parentElement.tagName === "THEAD" ? (table.tBodies[0] || {}).firstChild || null : tr.nextSibling,
+        );
+      }
+      if (cmd === "col")
+        table.querySelectorAll("tr").forEach((r) => {
+          const ref = r.children[i];
+          const c = document.createElement(r.parentElement.tagName === "THEAD" ? "th" : "td");
+          c.innerHTML = "<br>";
+          r.insertBefore(c, ref ? ref.nextSibling : null);
+        });
+      if (cmd === "delrow") tr.remove();
+      if (cmd === "delcol") table.querySelectorAll("tr").forEach((r) => r.children[i] && r.children[i].remove());
+      if (!table.querySelector("td,th")) table.remove();
+      return;
+    }
+    document.execCommand(cmd, false, null);
+  }
   const numberPq = (row) => $$("[data-pqn]", row).forEach((b, i) => (b.textContent = "P" + (i + 1)));
   function addModule(m = { title: "", lessons: [{}] }) {
     const d = document.createElement("div");
@@ -447,7 +554,24 @@
       numberPq(row);
     }
   });
+  // Formatting buttons keep the text selection (mousedown) and act on the lesson's own editor.
+  modWrap.addEventListener("mousedown", (e) => {
+    if (e.target.closest("[data-rt]")) e.preventDefault();
+  });
+  modWrap.addEventListener("paste", (e) => {
+    const area = e.target.closest(".rte__area");
+    if (!area) return;
+    e.preventDefault();
+    const html = e.clipboardData.getData("text/html");
+    const text = e.clipboardData.getData("text/plain");
+    document.execCommand("insertHTML", false, html ? cleanRich(html) : textToRich(text));
+  });
+  modWrap.addEventListener("drop", (e) => {
+    if (e.target.closest(".rte__area") && e.dataTransfer && e.dataTransfer.files.length) e.preventDefault(); // no pictures in text
+  });
   modWrap.addEventListener("click", (e) => {
+    const rb = e.target.closest("[data-rt]");
+    if (rb) rtCommand($(".rte__area", rb.closest(".rte")), rb.dataset.rt);
     if (e.target.closest("[data-add-pq]")) {
       const row = e.target.closest(".lrow");
       $("[data-pqs]", row).insertAdjacentHTML("beforeend", pqHtml());
@@ -481,7 +605,7 @@
   let dragged = null;
   modWrap.addEventListener("dragstart", (e) => {
     const r = e.target.closest(".lrow");
-    if (r && !e.target.closest("input,select,label,textarea,.pq")) {
+    if (r && !e.target.closest("input,select,label,textarea,.pq,.rte")) {
       dragged = r;
       r.style.opacity = ".5";
     }
@@ -528,7 +652,8 @@
         type: $("[data-l=type]", r).value,
         min: $("[data-l=min]", r).value,
         file: ACCEPT[$("[data-l=type]", r).value] && $(".drop", r).dataset.file ? JSON.parse($(".drop", r).dataset.file) : null,
-        text: $("[data-l=type]", r).value === "Reading" ? $("[data-l=text]", r).value : "",
+        html: $("[data-l=type]", r).value === "Reading" ? cleanRich($("[data-l=html]", r).innerHTML) : "",
+        text: $("[data-l=type]", r).value === "Reading" ? $("[data-l=html]", r).innerText.trim() : "",
         questions:
           $("[data-l=type]", r).value === "Practice activity"
             ? $$(".pq", r).map((q) => ({

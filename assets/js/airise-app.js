@@ -556,11 +556,37 @@
         </div>`;
     }
     // A reading lesson: the trainer's text, paragraph by paragraph (plain text, never HTML).
-    const readingHtml = (t) =>
-      `<div class="reading" style="margin-top:14px;line-height:1.7;font-size:16px;max-width:72ch">${String(t)
-        .split(/\n\s*\n/)
-        .map((para) => `<p style="margin:0 0 14px">${esc(para.trim()).replace(/\n/g, "<br>")}</p>`)
-        .join("")}</div>`;
+    // Formatted reading (bold, headings, lists, quotes, tables). The server already keeps only these tags; this
+    // second pass rebuilds the text from the same short list so nothing else can ever reach the page.
+    const READ_TAGS = ["P", "BR", "B", "STRONG", "I", "EM", "U", "UL", "OL", "LI", "H3", "H4", "BLOCKQUOTE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "HR"];
+    function safeReading(html) {
+      const src = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html").body.firstChild;
+      const out = document.createElement("div");
+      const walk = (from, to) =>
+        from.childNodes.forEach((n) => {
+          if (n.nodeType === 3) return to.appendChild(document.createTextNode(n.nodeValue));
+          if (n.nodeType !== 1 || ["SCRIPT", "STYLE", "TEMPLATE", "IFRAME", "SVG"].includes(n.tagName)) return;
+          if (!READ_TAGS.includes(n.tagName)) return walk(n, to);
+          const el = document.createElement(n.tagName);
+          ["colspan", "rowspan"].forEach((a) => {
+            const v = parseInt(n.getAttribute(a), 10);
+            if ((n.tagName === "TD" || n.tagName === "TH") && v > 1 && v <= 20) el.setAttribute(a, v);
+          });
+          to.appendChild(el);
+          walk(n, el);
+        });
+      walk(src, out);
+      return out.innerHTML;
+    }
+    const readingHtml = (l) =>
+      `<div class="reading reading-body" style="margin-top:14px">${
+        l.html
+          ? safeReading(l.html)
+          : String(l.text || "")
+              .split(/\n\s*\n/)
+              .map((para) => `<p>${esc(para.trim()).replace(/\n/g, "<br>")}</p>`)
+              .join("")
+      }</div>`;
     const practiceHtml = (l) =>
       `<form data-practice class="stack" style="display:grid;gap:14px;margin-top:12px">${l.questions
         .map(
@@ -645,7 +671,7 @@
       $("[data-l-body]").innerHTML =
         stepText +
         (T && l.kind === "quiz" ? quizHtml() : "") +
-        (T && l.type === "Reading" && l.text ? readingHtml(l.text) : "") +
+        (T && l.type === "Reading" && (l.html || l.text) ? readingHtml(l) : "") +
         (hasPq ? practiceHtml(l) : "");
       const btn = $("[data-complete]");
       const quizOnly = (T && l.kind === "quiz") || hasPq;

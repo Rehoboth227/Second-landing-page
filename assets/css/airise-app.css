@@ -2025,3 +2025,32 @@ fieldset.field {
   color: var(--soft);
   font-size: 13px;
 }
+
+/* Reading lessons: the formatting editor in the course builder, and the formatted text learners read */
+.rte { border: 1px solid var(--line, #e5e7eb); border-radius: 14px; background: #fff; overflow: hidden }
+.rte__bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line, #e5e7eb); background: #f7f8fc; position: sticky; top: 0; z-index: 1 }
+.rte__bar button { min-width: 34px; height: 34px; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; background: none; font: 600 14px/1 var(--font); color: var(--navy); cursor: pointer }
+.rte__bar button:hover, .rte__bar button:focus-visible { background: #fff; border-color: var(--line, #e5e7eb) }
+.rte__bar button[aria-pressed="true"] { background: var(--gold-soft); border-color: var(--gold) }
+.rte__bar .sep { width: 1px; margin: 4px 4px; background: var(--line, #e5e7eb) }
+.rte__area { min-height: 200px; max-height: 520px; overflow: auto; padding: 14px 16px; outline: none; font-size: 15px; line-height: 1.6 }
+.rte__area:empty::before { content: attr(data-placeholder); color: #9aa3b5 }
+.rte__area:focus { box-shadow: inset 0 0 0 2px var(--gold-soft) }
+.reading-body { line-height: 1.7; font-size: 16px; max-width: 76ch }
+.reading-body > * { margin: 0 0 14px }
+.reading-body h3 { font-size: 21px; line-height: 1.3; margin-top: 22px }
+.reading-body h4 { font-size: 18px; margin-top: 18px }
+.reading-body ul, .reading-body ol { padding-left: 24px }
+.reading-body ul, .rte__area ul { list-style: disc }
+.reading-body ol, .rte__area ol { list-style: decimal }
+.reading-body ul ul, .rte__area ul ul { list-style: circle }
+.reading-body li { margin: 4px 0 }
+.reading-body blockquote { border-left: 4px solid var(--gold); padding: 6px 0 6px 14px; color: var(--ink-soft, #4b5563); background: var(--gold-soft); border-radius: 0 10px 10px 0 }
+.reading-body hr { border: 0; border-top: 1px solid var(--line, #e5e7eb); margin: 20px 0 }
+.reading-body table, .rte__area table { border-collapse: collapse; width: 100%; font-size: 15px; display: block; overflow-x: auto }
+.reading-body th, .reading-body td, .rte__area th, .rte__area td { border: 1px solid #d5dbe8; padding: 8px 10px; text-align: left; vertical-align: top; min-width: 80px }
+.reading-body th, .rte__area th { background: var(--blue-soft, #e8eefc); font-weight: 600 }
+.rte__area ul, .rte__area ol { padding-left: 24px }
+.rte__area blockquote { border-left: 4px solid var(--gold); margin: 0 0 10px; padding-left: 12px }
+.rte__area h3 { font-size: 19px; margin: 10px 0 6px }
+.rte__area h4 { font-size: 16px; margin: 8px 0 4px }
