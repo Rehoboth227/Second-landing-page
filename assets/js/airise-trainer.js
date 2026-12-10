@@ -115,6 +115,8 @@
     $$(".side__link[data-tab-link]").forEach((a) => a.toggleAttribute("aria-current", a.dataset.tabLink === id));
     if (id === "courses") renderCourses();
     if (id === "payouts") loadPayouts();
+    if (id === "reviews" && window.RV)
+      RV.received($("[data-my-reviews]"), "airise", { empty: "No ratings yet. They appear here as learners rate your courses, classes and you." });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   tabs.forEach((t) => t.addEventListener("click", () => show(t.dataset.tab)));
@@ -876,5 +878,5 @@
   step(0);
   renderCourses();
   reload().catch((er) => toast(er.message));
-  if (["#create", "#guidelines"].includes(location.hash)) show(location.hash.slice(1));
+  if (["#create", "#guidelines", "#reviews", "#payouts"].includes(location.hash)) show(location.hash.slice(1));
 })();

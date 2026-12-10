@@ -176,6 +176,11 @@
               >
             </li>
             <li>
+              <a class="side__link" href="#reviews" data-tab-link="reviews"
+                ><svg class="i" aria-hidden="true"><use href="#i-star" /></svg><span>Reviews</span></a
+              >
+            </li>
+            <li>
               <a class="side__link" href="#guidelines" data-tab-link="guidelines"
                 ><svg class="i" aria-hidden="true"><use href="#i-check-circle" /></svg><span>Guidelines</span></a
               >
@@ -281,6 +286,7 @@
           <button role="tab" type="button" aria-selected="true" data-tab="courses">My courses</button>
           <button role="tab" type="button" aria-selected="false" data-tab="create">Upload a course</button>
           <button role="tab" type="button" aria-selected="false" data-tab="payouts">Payouts</button>
+          <button role="tab" type="button" aria-selected="false" data-tab="reviews">Reviews</button>
           <button role="tab" type="button" aria-selected="false" data-tab="guidelines">Guidelines</button>
         </div>
 
@@ -560,6 +566,17 @@
           <div data-sales class="card" style="padding: 16px"></div>
         </section>
 
+        <section class="panel sec" id="reviews" role="tabpanel" aria-label="Reviews" hidden>
+          <div class="form card" style="display: grid; gap: 10px">
+            <h2>What learners say</h2>
+            <p class="note" style="margin: 0">
+              Learners rate your courses once they have finished a lesson, your classes once they have joined, and you
+              as a trainer. Replies you write are public, so keep them polite and helpful.
+            </p>
+            <div data-my-reviews>Loading…</div>
+          </div>
+        </section>
+
         <section class="panel sec" id="guidelines" role="tabpanel" aria-label="Guidelines" hidden>
           <div class="form card">
             <h2>What makes a great AiRise course</h2>
@@ -655,6 +672,7 @@
       RH.guard("airise", ["trainer"]).catch(() => {});
     </script>
     <script src="../../assets/js/airise-app.js"></script>
+    <script src="../../assets/js/rh-reviews.js"></script>
     <script src="../../assets/js/airise-trainer.js"></script>
   </body>
 </html>

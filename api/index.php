@@ -48,6 +48,7 @@ require __DIR__ . '/lib/airise_paid.php';
 require __DIR__ . '/lib/airise_series.php';
 require __DIR__ . '/lib/roles.php';
 require __DIR__ . '/lib/app_clients.php';
+require __DIR__ . '/lib/reviews.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -157,6 +158,13 @@ $routes = [
     'POST admin/invites/revoke' => 'r_admin_invite_revoke',
     'GET admin/audit' => 'r_admin_audit',
     // AiPay store (api/lib/aipay.php)
+    'GET reviews' => 'r_reviews',
+    'GET reviews/summary' => 'r_reviews_summary',
+    'GET reviews/received' => 'r_reviews_received',
+    'POST reviews/save' => 'r_reviews_save',
+    'POST reviews/delete' => 'r_reviews_delete',
+    'POST reviews/reply' => 'r_reviews_reply',
+    'POST reviews/hide' => 'r_reviews_hide',
     'GET aipay/me' => 'r_aipay_me',
     'POST aipay/prefs' => 'r_aipay_prefs',
     'GET aipay/notes' => 'r_aipay_notes',

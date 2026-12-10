@@ -66,7 +66,7 @@ function amp_out(?array $j, bool $buyer): ?array
         'origin' => json_decode($j['origin'], true), 'dest' => json_decode($j['dest'], true), 'delivery' => null];
     if ($j['delivery_id'] && ($d = row('SELECT d.*, u.full_name rider, u.phone rider_phone FROM aimove_deliveries d LEFT JOIN users u ON u.id = d.rider_id WHERE d.id = ?', [(int) $j['delivery_id']]))) {
         $out['delivery'] = ['id' => (int) $d['id'], 'tracking' => $d['tracking'], 'status' => $d['status'], 'rider' => $d['rider'] ?: null,
-            'riderPhone' => $d['rider'] ? $d['rider_phone'] : null, 'pin' => $buyer && !in_array($d['status'], ['DELIVERED', 'CANCELLED'], true) ? $d['pin'] : null];
+            'riderPhone' => $d['rider'] ? $d['rider_phone'] : null, 'rated' => $d['rating'] !== null, 'pin' => $buyer && !in_array($d['status'], ['DELIVERED', 'CANCELLED'], true) ? $d['pin'] : null];
     }
     if ($buyer) {
         $out['wallet'] = am_balance((int) $j['customer_id'], 'wallet');

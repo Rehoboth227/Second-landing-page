@@ -390,6 +390,12 @@ function r_gf_state(): never
         $out['conflicts'] = array_map(fn ($c) => ['id' => (int) $c['id'], 'order' => (string) $c['order_id'], 'type' => $c['type'], 'status' => $c['status'],
             'resolution' => (string) $c['resolution'], 'by' => $c['full_name'], 'at' => gf_ms($c['created_at'])],
             q('SELECT c.*, u.full_name FROM gf_conflicts c JOIN users u ON u.id = c.user_id ORDER BY c.id DESC LIMIT 200')->fetchAll());
+        // What customers said: plan reviews and the stars they gave each stage of an order.
+        $out['reviews'] = array_map(fn ($o) => ['order' => (string) $o['id'], 'kind' => $o['kind'], 'by' => $o['full_name'],
+            'review' => $o['review'] ? json_decode($o['review'], true) : null, 'stages' => $o['stage_rates'] ? (json_decode($o['stage_rates'], true) ?: (object) []) : (object) [],
+            'at' => gf_ms($o['updated_at'])],
+            q('SELECT o.id, o.kind, o.review, o.stage_rates, o.updated_at, u.full_name FROM gf_orders o JOIN users u ON u.id = o.user_id
+               WHERE o.review IS NOT NULL OR o.stage_rates IS NOT NULL ORDER BY o.updated_at DESC LIMIT 200')->fetchAll());
         $out['leaders'] = array_map(fn ($l) => ['name' => $l['full_name'], 'email' => $l['email'], 'at' => gf_ms($l['leader_at'])],
             q('SELECT u.full_name, u.email, p.leader_at FROM gf_profiles p JOIN users u ON u.id = p.user_id WHERE p.leader_at IS NOT NULL ORDER BY p.leader_at DESC')->fetchAll());
     }

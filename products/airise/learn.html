@@ -216,11 +216,19 @@
             <section>
               <h2>Taught by</h2>
               <div class="who" data-c-by style="display: flex; gap: 12px; align-items: center; margin-top: 10px"></div>
+              <div data-c-trainer-rv style="margin-top: 12px"></div>
             </section>
             <section>
               <h2>Learners also take</h2>
               <div class="related" data-related style="margin-top: 14px"></div>
             </section>
+          </div>
+          <!-- Outside the course overview, so it shows on every lesson (api/lib/reviews.php). -->
+          <div class="prose">
+            <div>
+              <h2>Ratings and reviews</h2>
+              <div data-c-reviews style="margin-top: 10px"></div>
+            </div>
           </div>
           <p class="note">
             Your progress is saved to your AiRise account, so it follows you to any device. Finish every lesson of a
@@ -249,6 +257,7 @@
         })
         .catch(() => {});
     </script>
+    <script src="../../assets/js/rh-reviews.js"></script>
     <script src="../../assets/js/airise-app.js"></script>
   </body>
 </html>

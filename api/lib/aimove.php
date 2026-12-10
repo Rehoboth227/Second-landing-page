@@ -249,13 +249,14 @@ function am_rider_card(int $rid, bool $private): array
         $u = row('SELECT id, full_name, phone FROM users WHERE id = ?', [$rid]) ?: ['id' => $rid, 'full_name' => 'Rider'];
     }
     $d = !empty($u['details']) ? (json_decode($u['details'], true) ?: []) : [];
-    $st = row("SELECT COUNT(*) trips, AVG(rating) r FROM aimove_deliveries WHERE rider_id = ? AND status = 'DELIVERED'", [$rid]);
+    $st = row("SELECT COUNT(*) trips, AVG(rating) r, COUNT(rating) n FROM aimove_deliveries WHERE rider_id = ? AND status = 'DELIVERED'", [$rid]);
     $vehicle = $u['vehicle'] ?? '' ?: ucfirst((string) ($d['vehicle_type'] ?? ''));
     $out = [
         'id' => (string) $rid, 'name' => $u['full_name'], 'vehicle' => $vehicle ?: 'Rider',
         'kind' => in_array(strtolower($vehicle), ['motorcycle', 'bicycle'], true) ? 'Motorcycle' : (strtolower($vehicle) === 'van' || strtolower($vehicle) === 'truck' ? 'Van' : 'Car'),
         'plate' => ($u['plate'] ?? '') ?: (string) ($d['plate_number'] ?? ''),
-        'rating' => $st['r'] ? round((float) $st['r'], 1) : 5.0, 'trips' => (int) $st['trips'],
+        // A rider nobody has rated yet has no rating (shown as "New"), not a made-up 5.0.
+        'rating' => $st['n'] ? round((float) $st['r'], 1) : null, 'ratings' => (int) $st['n'], 'trips' => (int) $st['trips'],
         'online' => !empty($u['online']) && !empty($u['last_seen']) && strtotime($u['last_seen'] . ' UTC') > time() - 1800,
     ];
     if ($private) {
@@ -387,6 +388,10 @@ function r_am_state(): never
             'acceptance' => $offered ? (int) round($took / $offered * 100) : 100,
             'payouts' => array_map('am_ledger_out', q("SELECT * FROM aimove_ledger WHERE user_id = ? AND account = 'earnings' AND kind = 'payout' ORDER BY id DESC LIMIT 100", [$uid])->fetchAll()),
             'card' => am_rider_card($uid, false),
+            // What customers said: the rider sees their ratings and notes (not who wrote them beyond the delivery).
+            'feedback' => array_map(fn ($d) => ['tracking' => $d['tracking'], 'stars' => (int) $d['rating'], 'tags' => $d['rating_tags'] ? explode('|', $d['rating_tags']) : [],
+                'note' => (string) $d['rating_note'], 'at' => strtotime($d['updated_at'] . ' UTC') * 1000],
+                q('SELECT tracking, rating, rating_tags, rating_note, updated_at FROM aimove_deliveries WHERE rider_id = ? AND rating IS NOT NULL ORDER BY updated_at DESC LIMIT 30', [$uid])->fetchAll()),
         ];
     } else {
         $rows = q('SELECT * FROM aimove_deliveries ORDER BY id DESC LIMIT 300')->fetchAll();

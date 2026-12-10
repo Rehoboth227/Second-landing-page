@@ -19,6 +19,8 @@ products/aipay.html            AiPay web app (Ai Pay Project Figma + prototype v
                                with points card, profile. Merchants: Profile Set Up, NGN 10,000 review
                                fee, under review / live, dashboard, sales report (CSV), market place,
                                profile, settings, notifications. Data: api/lib/aipay.php (aipay_* tables)
+assets/js/rh-reviews.js        Ratings and reviews panel shared by AiPay (stores) and AiRise (courses, classes,
+                               trainers). Data: api/lib/reviews.php (reviews table); who may rate is checked there
 products/airise/portfolio.html Learner portfolio (profile, document folders, score, suggestions)
 products/airise/talent.html    Employer talent search (approved AiRise employers)
 products/airise/courses.html, assessments.html, certificates.html, opportunities.html, classes.html

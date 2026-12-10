@@ -1086,6 +1086,48 @@ How it works:
 - The course overview (About this course, You'll leave able to, Modules, Taught by, Learners also take) shows only on the first lesson of a course. Outcomes typed one per line keep their lines.
 - A cover uploaded for one of Rehohub's own courses (for example Workplace Adaptability) now shows on the learner's course cards (dashboard, My courses, related courses). The card's own "Course 1" badge and model letters are left off when a cover is shown, because the cover already carries them. As before, learners see the edited course, its cover included, only once a super administrator has approved it.
 
+## Updating a site that is already live: ratings and reviews across the products (10 December 2026, 03:40 WAT)
+
+AiPay stores, AiRise courses, classes and trainers can now be rated and reviewed. AiMove rider ratings and GreenFed
+reviews, which already existed, are fixed and now reach the people who need to see them.
+
+1. **Database first.** In cPanel → **phpMyAdmin** → your database → **SQL**, paste everything from
+   `database/migrations-017-reviews.sql` and press **Go**. It adds one table (`reviews`) and is safe to run again.
+2. Upload these files (new ones and replacements):
+
+- `api/index.php`
+- `api/lib/reviews.php` (new)
+- `api/lib/aimove.php`, `api/lib/aimove_partner.php`, `api/lib/aipay.php`, `api/lib/airise_hub.php`, `api/lib/greenfed.php`
+- `assets/js/rh-reviews.js` (new)
+- `assets/js/aipay-app.js`, `assets/js/aimove-app.js`, `assets/js/greenfed-app.js`
+- `assets/js/airise-app.js`, `assets/js/airise-hub.js`, `assets/js/airise-trainer.js`
+- `products/aipay.html`, `products/airise/courses.html`, `products/airise/classes.html`, `products/airise/learn.html`, `products/airise/trainer.html`
+
+Who can rate what (the server checks every time):
+
+| What is rated | Who can rate it | Where |
+| --- | --- | --- |
+| AiPay store | A buyer once an order from that store is **delivered** | The store's page (Store reviews), and "Rate this store" on a delivered order. The rating also shows on product details |
+| AiRise course | A learner who has finished at least one lesson | Every lesson page of the course, and on the course cards |
+| AiRise class | A member of the class | My classes → "Rate this class" |
+| AiRise trainer | A learner in one of their classes, or who has started one of their courses | My classes → "Rate (trainer)", and "Taught by" on the trainer's course |
+| AiMove rider | The customer, once per delivered delivery (unchanged) | The tracking page. AiPay and GreenFed orders delivered by AiMove now show "Rate your rider in AiMove" |
+| GreenFed meal plan and order stages | The customer (unchanged) | The order page |
+
+- One review per person for each store, course, class or trainer. Rating again updates it, and people can delete
+  their own review. Reviewers are shown by first name and initial only.
+- Nobody can rate their own store, course, class or themselves.
+- **Store owners** see their reviews on the AiPay dashboard (Customer Reviews) and can post one public reply to
+  each. **Trainers** see theirs in the Trainer studio → **Reviews**, and can reply the same way. Both get a
+  notification for each new rating.
+- **Moderation:** a super administrator, or an administrator of that product, sees "Hide (breaks the rules)" under
+  each review. A hidden review stops counting towards the average and is hidden from everyone except its author
+  and administrators. Every hide and show is written to the activity log.
+- **AiMove:** a rider nobody has rated yet now shows "New rider" instead of a made-up 5.0. Ratings show how many
+  they are based on, and riders now see their customers' stars and notes under Earnings → "What customers said".
+- **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
+  reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

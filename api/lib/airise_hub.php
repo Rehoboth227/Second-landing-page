@@ -80,7 +80,7 @@ function air_cohort_out(array $c, bool $trainer): array
 {
     $cid = (int) $c['id'];
     $out = ['id' => $cid, 'name' => $c['name'], 'course' => $c['course'], 'courseTitle' => air_title($c['course']), 'code' => $c['code'],
-        'startsOn' => $c['starts_on'], 'about' => (string) $c['about'], 'trainer' => $c['trainer'] ?? '', 'archived' => (bool) $c['archived'],
+        'startsOn' => $c['starts_on'], 'about' => (string) $c['about'], 'trainer' => $c['trainer'] ?? '', 'trainerId' => (int) $c['trainer_id'], 'archived' => (bool) $c['archived'],
         'sessions' => array_map(fn ($s) => ['id' => (int) $s['id'], 'title' => $s['title'], 'at' => $s['starts_at'], 'minutes' => (int) $s['minutes'],
             'link' => (string) $s['link'], 'notes' => (string) $s['notes'], 'cancelled' => (bool) $s['cancelled'],
             'past' => (new DateTime($s['starts_at'], new DateTimeZone('Africa/Lagos')))->getTimestamp() + (int) $s['minutes'] * 60 < time()],

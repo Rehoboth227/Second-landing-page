@@ -55,8 +55,8 @@
     const done = st.done || {};
     const pc = (key, n) => Math.min(100, Math.round(((done[key] || []).length / Math.max(1, n)) * 100));
     const certs = new Set((st.certs || []).map((c) => c.course));
-    const row = (href, thumb, pill, title, meta, p, cert) =>
-      `<a class="ccard card" href="${href}">${thumb}<span class="pill" style="align-self:flex-start">${pill}</span><h3>${esc(title)}</h3>
+    const row = (href, thumb, pill, title, meta, p, cert, key) =>
+      `<a class="ccard card" href="${href}">${thumb}<span class="pill" style="align-self:flex-start">${pill}</span><h3>${esc(title)}</h3><span data-rv-course="${esc(key)}" style="min-height:18px"></span>
         <div class="ccard__meta"><span>${cert ? "Certificate earned" : p === 100 ? "Completed" : p ? p + "% complete" : "Not started"}</span><span>${meta}</span></div><div class="bar"><i style="width:${p}%"></i></div></a>`;
     const series = COURSES.map((c) =>
       row(
@@ -67,6 +67,7 @@
         `About ${c.hours} ${c.n === 10 ? "days" : "hours"}`,
         pc(c.slug, lessonsFor(c).length),
         certs.has(c.slug),
+        c.slug,
       ),
     );
     const trainer = (st.catalog || []).map((c) =>
@@ -78,11 +79,20 @@
         `${c.lessonCount} lessons`,
         pc(c.id, c.lessonCount),
         certs.has(c.id),
+        c.id,
       ),
     );
     box().innerHTML = `<label class="search" style="max-width:420px;margin-bottom:6px"><span class="sr-only">Search courses</span>${ic("search")}<input type="search" placeholder="Search courses…" data-filter /></label>
       ${sec("Employability Skills Series and The Hack", `<div class="related" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))" data-list>${series.join("")}</div>`)}
       ${sec("From AiRise trainers", trainer.length ? `<div class="related" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))" data-list>${trainer.join("")}</div>` : `<div class="empty card"><b>No trainer courses yet</b>New courses appear here once AiRise publishes them.</div>`)}`;
+    // Each card shows the course's rating from learners who have taken it.
+    if (window.RV)
+      RV.summaries("airise_course", $$("[data-rv-course]").map((el) => el.dataset.rvCourse)).then((m) =>
+        $$("[data-rv-course]").forEach((el) => {
+          const x = m[el.dataset.rvCourse];
+          el.innerHTML = x ? RV.badge(x.avg, x.count) : RV.badge(0, 0);
+        }),
+      );
     $("[data-filter]").addEventListener("input", (e) => {
       const v = e.target.value.trim().toLowerCase();
       $$("[data-list] .ccard").forEach((a) => (a.hidden = v && !a.textContent.toLowerCase().includes(v)));
@@ -209,7 +219,9 @@
                   card(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h3 style="margin:0">${esc(c.name)}</h3><small>${esc(c.courseTitle)} · with ${esc(c.trainer)}${c.startsOn ? " · starts " + day(c.startsOn) : ""} · ${c.size} learner${c.size === 1 ? "" : "s"}</small></div><div style="display:flex;gap:8px"><a class="btn btn--ghost btn--sm" href="learn.html?course=${esc(c.course)}">Open the course</a><button class="btn btn--ghost btn--sm" type="button" data-leave="${c.id}">Leave</button></div></div>
                   ${c.about ? `<p style="margin:0">${esc(c.about)}</p>` : ""}
                   <b>Classes</b>${c.sessions.map(sess).join("") || `<p class="note" style="margin:0">No classes scheduled yet.</p>`}
-                  ${c.announcements.length ? `<b>Messages from your trainer</b>${c.announcements.map((a) => `<div class="file">${ic("mail")}<span style="white-space:pre-line">${esc(a.body)}<br><small>${day(a.at)}</small></span></div>`).join("")}` : ""}`),
+                  ${c.announcements.length ? `<b>Messages from your trainer</b>${c.announcements.map((a) => `<div class="file">${ic("mail")}<span style="white-space:pre-line">${esc(a.body)}<br><small>${day(a.at)}</small></span></div>`).join("")}` : ""}
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn--ghost btn--sm" type="button" data-rate-class="${c.id}">${ic("star")} Rate this class</button><button class="btn btn--ghost btn--sm" type="button" data-rate-trainer="${c.trainerId}" data-name="${esc(c.trainer)}" data-cohort="${c.id}">${ic("star")} Rate ${esc(c.trainer.split(" ")[0])}</button><span data-rv-class="${c.id}"></span></div>
+                  <div data-rv-panel="class-${c.id}" hidden></div><div data-rv-panel="trainer-${c.id}" hidden></div>`),
                 )
                 .join("")}</div>`
             : `<div class="empty card"><b>You're not in a class yet</b>Join with the code your trainer gives you.</div>`,
@@ -228,6 +240,14 @@
             ? `<button class="btn btn--ghost btn--sm" type="button" data-read>Mark all as read (${unread})</button>`
             : "",
         )}`;
+      // Each class shows its rating; members rate the class and their trainer (api/lib/reviews.php).
+      if (window.RV && r.cohorts.length)
+        RV.summaries("airise_class", r.cohorts.map((c) => c.id)).then((m) =>
+          $$("[data-rv-class]").forEach((el) => {
+            const x = m[el.dataset.rvClass];
+            el.innerHTML = x ? RV.badge(x.avg, x.count) : "";
+          }),
+        );
       $("[data-join]").addEventListener("submit", (e) => {
         e.preventDefault();
         busy($("[data-join] button"), async () => {
@@ -238,6 +258,19 @@
       });
     }
     document.addEventListener("click", (e) => {
+      const rc = e.target.closest("[data-rate-class], [data-rate-trainer]");
+      if (rc && window.RV) {
+        const isClass = rc.hasAttribute("data-rate-class");
+        const cid = isClass ? rc.dataset.rateClass : rc.dataset.cohort;
+        const box = $(`[data-rv-panel="${isClass ? "class" : "trainer"}-${cid}"]`);
+        box.hidden = !box.hidden;
+        if (!box.hidden && !box.dataset.done) {
+          box.dataset.done = "1";
+          if (isClass) RV.panel(box, "airise_class", cid, { title: "Rate this class", ask: "How is this class going for you?" });
+          else RV.panel(box, "airise_trainer", rc.dataset.rateTrainer, { title: "Rate " + rc.dataset.name, ask: "How is " + rc.dataset.name.split(" ")[0] + " as a trainer?" });
+        }
+        return;
+      }
       const lv = e.target.closest("[data-leave]");
       if (lv && confirm("Leave this class? You will stop getting its updates."))
         busy(lv, async () => {

@@ -281,6 +281,7 @@
     S.records = r.records || [];
     S.favs = r.favs || [];
     S.conflicts = r.conflicts || [];
+    S.reviews = r.reviews || [];
     if (r.emp) S.emp = r.emp;
     S.staff = r.staff || [];
     S.complaints = r.complaints || [];
@@ -470,6 +471,7 @@
       ["#/admin/settings", "wallet", "Prices and bank"],
       ["#/admin/users", "users", "Users"],
       ["#/admin/conflicts", "flag", "Conflicts"],
+      ["#/admin/reviews", "star", "Reviews"],
       ["#/community", "chat", "Community"],
       ["#/notifications", "bell", "Notifications"],
       ["#/profile", "user", "Profile"],
@@ -737,7 +739,7 @@
     else if (d)
       body = `<dl class="kv"><div><dt>Status</dt><dd>${AM_ST[d.status] || d.status}</dd></div><div><dt>Tracking</dt><dd>${esc(d.tracking)}</dd></div>${d.rider ? `<div><dt>Rider</dt><dd>${esc(d.rider)}${d.riderPhone ? ` · <a class="link" href="tel:${esc(d.riderPhone)}">${esc(d.riderPhone)}</a>` : ""}</dd></div>` : ""}</dl>
         ${d.pin ? `<div class="pin"><span>Your delivery PIN. Give it to the rider only when you have your groceries.</span><strong>${esc(d.pin)}</strong></div>` : ""}
-        <a class="btn btn--line btn--sm" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">Track in AiMove</a>`;
+        <a class="btn ${d.status === "DELIVERED" && !d.rated ? "" : "btn--line "}btn--sm" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">${d.status === "DELIVERED" ? (d.rated ? "See delivery in AiMove" : "Rate your rider in AiMove") : "Track in AiMove"}</a>`;
     return `<section class="card stack" style="border:1.5px solid #cfe0fb"><div class="row row--sb wrap"><h2 class="h" style="margin:0">Delivery by AiMove</h2><b>${money(a.total)}</b></div>${body}</section>`;
   }
   function amPayModal(o) {
@@ -1280,6 +1282,7 @@
         ["Grocery orders", O.filter((o) => o.kind === "grocery" && paidOrder(o)).length],
         ["Revenue received", money(rev)],
         ["Open conflicts", S.conflicts.filter((c) => c.status === "OPEN").length],
+        ["Plan rating", planAvg()],
       ]
         .map(([n, v]) => `<div class="card kpi"><small>${n}</small><b>${v}</b></div>`)
         .join("")}</div>
@@ -1394,6 +1397,26 @@
       <p class="mute">Sign-ups, staff approvals, invitations and account status (active, warning, suspended, banned, deactivated) are managed in the Rehohub admin console, so the same rules apply to every product.</p>
       <a class="btn" href="${esc(RH.url("account/admin.html"))}">Open the admin console</a></section>`,
   });
+  // Customers' plan reviews and the stars they gave each stage, for GreenFed administrators.
+  const starRow = (n) => `<span class="stars">${[1, 2, 3, 4, 5].map((v) => `<svg class="i ${v <= n ? "" : "off"}" aria-hidden="true"><use href="#i-star"/></svg>`).join("")}</span>`;
+  const planAvg = () => {
+    const r = (S.reviews || []).filter((x) => x.review);
+    return r.length ? (r.reduce((a, x) => a + x.review.stars, 0) / r.length).toFixed(1) + " ★ (" + r.length + ")" : "–";
+  };
+  V.adminReviews = () => {
+    const R = S.reviews || [];
+    const st = {};
+    R.forEach((x) => Object.entries(x.stages || {}).forEach(([k, v]) => ((st[k] = st[k] || []), st[k].push(v))));
+    const order = ["GATHERING", "QA", "PACKAGED", "EN_ROUTE", "DELIVERED"].filter((k) => st[k]);
+    return {
+      title: "Reviews",
+      html: `<div class="stack" style="max-width:900px"><p class="mute">Customers review a meal plan once it is delivered, and can rate each stage of any paid order. Low stars on a stage show where to improve.</p>
+      <div class="kpis"><div class="card kpi"><small>Meal plan rating</small><b>${planAvg()}</b></div>${order.map((k) => `<div class="card kpi"><small>${esc(LABEL[k] || k)}</small><b>${(st[k].reduce((a, v) => a + v, 0) / st[k].length).toFixed(1)} ★ (${st[k].length})</b></div>`).join("")}</div>
+      ${R.length ? R.map((x) => `<article class="job"><div class="row row--sb wrap"><b>${x.kind === "plan" ? "Meal plan" : "Grocery"} · order #${esc(x.order)}</b><small class="mute">${esc(x.by)} · ${ago(x.at)}</small></div>
+        ${x.review ? `<div>${starRow(x.review.stars)} <b>${x.review.stars}/5</b>${x.review.note ? `<p style="margin:6px 0 0">${esc(x.review.note)}</p>` : ""}</div>` : ""}
+        ${Object.keys(x.stages || {}).length ? `<small class="mute">${Object.entries(x.stages).map(([k, v]) => `${esc(LABEL[k] || k)} ${v}/5`).join(" · ")}</small>` : ""}</article>`).join("") : `<div class="card empty"><b>No reviews yet</b>Customers review meal plans after delivery and can rate each stage of an order.</div>`}</div>`,
+    };
+  };
   V.conflicts = () => ({
     title: "Conflicts",
     html: `<div class="stack" style="max-width:900px"><p class="mute">Late delivery: waive the next delivery. Poor quality: recall and resupply. The customer is told when you resolve it.</p>
@@ -1501,6 +1524,7 @@
     [/^\/admin\/settings$/, V.settings, "admin"],
     [/^\/admin\/users$/, V.users, "admin"],
     [/^\/admin\/conflicts$/, V.conflicts, "admin"],
+    [/^\/admin\/reviews$/, V.adminReviews, "admin"],
   ];
   const mayOpen = (need) =>
     !need || need === role() || (need === "community" && (role() !== "employee" || S.emp.type === "health"));

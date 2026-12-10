@@ -431,7 +431,7 @@
       .slice(0, 40) || "store";
   const shopHash = (id, name) => `#/s/${id}-${slug(name)}`;
   const shopUrl = (id, name) => location.origin + location.pathname + shopHash(id, name);
-  async function viewShop(id) {
+  async function viewShop(id, toReviews) {
     shopShell(
       "shop",
       `<div class="loading-inline"><div class="spin" role="status" aria-label="Loading the store"></div></div>`,
@@ -449,7 +449,7 @@
     $("#main").innerHTML = `<section class="card shopfront">
         <div class="shopfront__logo">${s.logo_id ? `<img src="${esc(img(s.logo_id))}" alt="" />` : esc(initials(s.business_name))}</div>
         <div class="shopfront__body"><h1>${esc(s.business_name)}</h1>
-          <p class="hint" style="margin:0">${esc(s.category || "")}${s.city ? " · " + esc([s.city, s.state].filter(Boolean).join(", ")) : ""} · ${s.products} product${s.products === 1 ? "" : "s"}</p>
+          <p class="hint" style="margin:0">${esc(s.category || "")}${s.city ? " · " + esc([s.city, s.state].filter(Boolean).join(", ")) : ""} · ${s.products} product${s.products === 1 ? "" : "s"} · <a href="#shopReviews" data-to-reviews><span id="shopBadge"></span></a></p>
           ${s.about ? `<p style="margin:8px 0 0">${esc(s.about)}</p>` : ""}
           <p class="hint" style="margin:8px 0 0">${s.phone ? `<a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : ""}${s.phone && s.email ? " · " : ""}${s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : ""}</p></div>
         <div class="shopfront__acts"><button class="btn btn--line btn--sm" type="button" id="shareShop">${ic("link")}Share this store</button><a class="btn btn--sm" href="#/store">All AiPay stores</a></div>
@@ -458,8 +458,20 @@
         r.items.length
           ? `<div class="pgrid">${r.items.map(productCard).join("")}</div>`
           : `<div class="card empty">${ic("bag")}<p style="margin:0">This store has no products yet.</p></div>`
-      }`;
+      }
+      <section class="card" id="shopReviews" style="margin-top:18px"></section>`;
     $("#shareShop").addEventListener("click", () => copy(shopUrl(s.id, s.business_name)));
+    $("[data-to-reviews]").addEventListener("click", (e) => {
+      e.preventDefault();
+      $("#shopReviews").scrollIntoView({ behavior: "smooth" });
+    });
+    // Store reviews: buyers rate a store once an order from it has been delivered (api/lib/reviews.php).
+    RV.panel($("#shopReviews"), "aipay_store", s.id, {
+      title: "Store reviews",
+      ask: "Rate " + s.business_name,
+      empty: "No reviews yet. Buyers can review this store once an order from it is delivered.",
+      onChange: (sum) => ($("#shopBadge").innerHTML = RV.badge(sum.avg, sum.count)),
+    }).then(() => toReviews && $("#shopReviews").scrollIntoView({ behavior: "smooth" }));
     $$("[data-product]").forEach((el) =>
       el.addEventListener("click", (e) => productModal(+el.dataset.product, !!e.target.closest("[data-quick]"))),
     );
@@ -652,7 +664,7 @@
       `${xBtn}${back()}${inCart ? `<button type="button" class="rm-item" id="rmItem">${ic("x")}Remove item</button>` : ""}<h2 class="mh">Product Details</h2><div class="pd">
       <div class="pd__img">${p.image_id ? `<img src="${esc(img(p.image_id))}" alt="${esc(p.name)}" />` : ic("bag")}</div>
       <div class="pd__body"><h3>${esc(p.name)}</h3><p class="pd__price">${ngn(p.price)}</p>
-        <p class="pd__store">${esc(p.store)}${p.city ? " · " + esc(p.city) + ", " + esc(p.state) : ""}</p>
+        <p class="pd__store"><a href="${shopHash(p.merchant_id, p.store || "store")}" data-close>${esc(p.store)}</a>${p.city ? " · " + esc(p.city) + ", " + esc(p.state) : ""} <span data-pd-rating></span></p>
         ${p.digital ? `<p class="alert alert--info" style="margin:0">${ic("doc")} Digital download: ${esc(p.format)}, ${mb(p.file_size)}. Download it from <b>My orders</b> as soon as the store confirms your payment. Nothing is delivered.</p>` : p.stock > 0 ? `<div class="pd__qty"><span>Quantity</span>${stepper("pq", 1)}</div>` : `<p class="soldout">Sold out</p>`}
         ${p.description ? `<h4>Description</h4><p class="pd__desc">${esc(p.description)}</p>` : ""}
         <p class="pd__stock">${!p.digital && p.stock > 0 ? p.stock + " in stock" : ""}</p>
@@ -660,6 +672,12 @@
       </div></div>`,
       "modal--wide",
     );
+    const pr = $("[data-pd-rating]", box);
+    if (pr && p.merchant_id)
+      RV.summaries("aipay_store", [p.merchant_id]).then((m) => {
+        const x = m[p.merchant_id];
+        pr.innerHTML = x ? RV.badge(x.avg, x.count) : "";
+      });
     $("[data-back]", box).addEventListener("click", closeModal);
     const rm = $("#rmItem", box);
     if (rm)
@@ -913,7 +931,7 @@
       body = `<p class="hint" style="margin:0">Fare paid. ${buyer ? "A rider is sent as soon as the store packs your order." : "Mark the order ready when it's packed and an AiMove rider is sent to collect it."}</p>`;
     else if (d)
       body = `<dl class="dl"><div><dt>Status</dt><dd>${AM_ST[d.status] || d.status}</dd></div><div><dt>Tracking</dt><dd>${esc(d.tracking)}</dd></div>${d.rider ? `<div><dt>Rider</dt><dd>${esc(d.rider)}${d.riderPhone ? ` · <a href="tel:${esc(d.riderPhone)}">${esc(d.riderPhone)}</a>` : ""}</dd></div>` : ""}${d.pin ? `<div><dt>Your delivery PIN</dt><dd><b style="font-size:20px;letter-spacing:.2em">${esc(d.pin)}</b></dd></div>` : ""}</dl>
-        ${d.pin ? `<p class="hint" style="margin:0">Give this PIN to the rider only when you have your order.</p>` : ""}${buyer ? `<a class="btn btn--line btn--block" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">Track in AiMove</a>` : ""}`;
+        ${d.pin ? `<p class="hint" style="margin:0">Give this PIN to the rider only when you have your order.</p>` : ""}${buyer ? `<a class="btn ${d.status === "DELIVERED" && !d.rated ? "" : "btn--line "}btn--block" href="${esc(RH.url("products/aimove.html#/track/" + d.id))}">${d.status === "DELIVERED" ? (d.rated ? "See delivery in AiMove" : "Rate your rider in AiMove") : "Track in AiMove"}</a>` : ""}`;
     return `<section class="am-box">${head}${body}</section>`;
   }
   function aimovePayModal(o, after) {
@@ -1146,7 +1164,8 @@
         <div><dt>Status</dt><dd>${pill(o.status)}</dd></div></dl>
       ${o.status === "awaiting_payment" ? `<button class="btn btn--block" type="button" id="payNow">Pay now</button>` : ""}
       ${["ready", "shipped"].includes(o.status) && o.delivery !== "delivery" ? `<button class="btn btn--block" type="button" id="gotIt">I've received my order</button>` : ""}
-      ${["awaiting_payment", "payment_sent"].includes(o.status) ? `<button class="btn btn--line btn--block" type="button" id="cancelO">Cancel order</button>` : ""}`);
+      ${["awaiting_payment", "payment_sent"].includes(o.status) ? `<button class="btn btn--line btn--block" type="button" id="cancelO">Cancel order</button>` : ""}
+      ${o.status === "delivered" && o.merchant_id ? `<a class="btn btn--line btn--block" href="${shopHash(o.merchant_id, o.store_name || "store")}?review=1" data-close>${ic("star")} Rate ${esc(o.store_name || "this store")}</a>` : ""}`);
     const pay = $("#payNow", box);
     if (pay) pay.addEventListener("click", () => transferModal(o));
     const act = (sel, action, msg) => {
@@ -1526,11 +1545,14 @@
           <div class="grid">
             <section class="card"><h2>Contact Aipay Admin</h2><p class="hint" style="margin:0 0 8px">Questions about your store, payments or the review?</p><a class="link" href="mailto:info@rehohub.com">info@rehohub.com</a><br><a class="link" href="tel:+2348056516548">+234 805 651 6548</a></section>
             <section class="card"><h2>Your Points</h2>${pointsCard(SESSION.user.full_name, r.seller)}${tierNote("₦1,000 of sales")}</section>
+            ${storeLive() ? `<section class="card"><h2>Customer Reviews</h2><div id="myReviews"></div></section>` : ""}
           </div>
         </div>
       </div>`;
     $("#yr").addEventListener("change", (e) => go("#/dashboard?year=" + e.target.value));
     bindSales(r.recent.concat(...Object.values(r.lists)));
+    if ($("#myReviews"))
+      RV.panel($("#myReviews"), "aipay_store", SESSION.user.id, { title: false, empty: "No reviews yet. Buyers can review your store once their order is delivered. You can reply to each review." });
   }
 
   // ------------------------------------------------------------ merchant: sales
@@ -2043,7 +2065,7 @@
       if (page === "s" && a1) {
         if (user && !ME) await refreshMe();
         VIEW = "shop";
-        return await viewShop(parseInt(a1, 10) || 0);
+        return await viewShop(parseInt(a1, 10) || 0, params.get("review") === "1");
       }
       if (!user) {
         if (page === "store") {

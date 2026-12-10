@@ -39,7 +39,9 @@
     return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ", " + fmtTime(t);
   };
   const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  // A rider with no ratings yet shows "New rider" instead of stars.
   const stars = (r) =>
+    r == null ? "" :
     `<span class="stars" aria-label="${r} out of 5">${[1, 2, 3, 4, 5].map((k) => `<svg class="i ${k <= Math.round(r) ? "" : "off"}" aria-hidden="true"><use href="#i-star"/></svg>`).join("")}</span>`;
   const tel = (p) => "tel:" + String(p || "").replace(/[^\d+]/g, "");
   const gmapsLink = (place) =>
@@ -163,7 +165,8 @@
       name: ACCOUNT ? ACCOUNT.full_name : "",
       vehicle: S.user.vehicle || c.vehicle || "",
       plate: S.user.plate || c.plate || "",
-      rating: c.rating || 5,
+      rating: c.rating ?? null,
+      ratings: c.ratings || 0,
       trips: c.trips || 0,
       kind: c.kind || "Motorcycle",
     };
@@ -884,7 +887,7 @@
     <div class="stack">
       ${
         r
-          ? `<section class="card stack"><h2 class="h" style="margin:0">${p.status === "DELIVERED" ? "Delivered by" : "Your rider"}</h2><div class="riderc"><span class="ava">${initials(r.name)}</span><div><b>${esc(r.name)}</b><small>${esc(r.vehicle)} · ${esc(r.plate)}</small><br>${stars(r.rating)} <small>${r.rating} (${r.trips} deliveries)</small></div></div>
+          ? `<section class="card stack"><h2 class="h" style="margin:0">${p.status === "DELIVERED" ? "Delivered by" : "Your rider"}</h2><div class="riderc"><span class="ava">${initials(r.name)}</span><div><b>${esc(r.name)}</b><small>${esc(r.vehicle)} · ${esc(r.plate)}</small><br>${stars(r.rating)} <small>${r.rating == null ? "New rider" : `${r.rating} from ${r.ratings} rating${r.ratings === 1 ? "" : "s"}`} · ${r.trips} deliveries</small></div></div>
         ${active ? `<div class="grid2"><a class="btn btn--sm" href="#/chat/${p.id}">${ic("chat")}Message</a>${r.phone ? `<a class="btn btn--o btn--sm" href="${esc(tel(r.phone))}">${ic("phone")}Call rider</a>` : ""}</div>` : ""}
         ${active && r.loc ? `<small class="mute">Location updated ${esc(fmtDay(r.loc[2]))}</small>` : active ? `<small class="mute">The rider's live location appears here while they share it.</small>` : ""}</section>`
           : p.status === "SCHEDULED"
@@ -950,7 +953,7 @@
                 (
                   r,
                 ) => `<div class="rcard" data-q="${esc((r.name + " " + r.plate).toLowerCase())}"><div class="riderc"><span class="ava">${initials(r.name)}</span><div><b>${esc(r.name)}</b><small>${esc(r.vehicle)} · ${esc(r.plate)}</small></div></div>
-        <div class="meta"><span>${stars(r.rating)} ${r.rating}</span><span>${r.online ? "● Online" : "Offline"}</span></div>
+        <div class="meta"><span>${stars(r.rating)} ${r.rating == null ? "New rider" : r.rating}</span><span>${r.online ? "● Online" : "Offline"}</span></div>
         <div class="grid2"><a class="btn btn--line btn--sm" href="#/riders/${r.id}">Profile</a><a class="btn btn--sm" href="#/send?rider=${r.id}">Book</a></div></div>`,
               )
               .join("")}</div>`
@@ -965,7 +968,7 @@
     return {
       title: "Rider profile",
       back: "#/riders",
-      html: `<div class="cols"><section class="card prof"><span class="ava ava--lg">${initials(r.name)}</span><h2>${esc(r.name)}</h2>${stars(r.rating)}<p class="mute">${r.rating} rating · ${r.trips} completed deliveries · ${r.online ? "online now" : "offline"}</p>
+      html: `<div class="cols"><section class="card prof"><span class="ava ava--lg">${initials(r.name)}</span><h2>${esc(r.name)}</h2>${stars(r.rating)}<p class="mute">${r.rating == null ? "No ratings yet" : `${r.rating} from ${r.ratings} rating${r.ratings === 1 ? "" : "s"}`} · ${r.trips} completed deliveries · ${r.online ? "online now" : "offline"}</p>
         <dl class="facts"><div><dt>Vehicle</dt><dd>${esc(r.vehicle)}</dd></div><div><dt>Registration number</dt><dd>${esc(r.plate)}</dd></div><div><dt>Verified</dt><dd>Approved by AiMove</dd></div></dl>
         <a class="btn btn--o btn--block" href="#/send?rider=${r.id}">Book this rider</a></section>
       <section class="stack"><h2 class="h">About booking</h2><div class="card empty"><b>Messages and calls open after booking</b>Once ${esc(r.name.split(" ")[0])} accepts your delivery you can message and call them from the tracking page.</div></section></div>`,
@@ -1148,10 +1151,10 @@
     return {
       title: "Rider home",
       html: `<div class="cols"><div class="stack">
-      <section class="earn"><div class="row row--sb wrap"><div><b style="font-size:20px">${esc(me.name)}</b><br><small>${me.rating} rating · ${esc(S.user.vehicle)}</small></div>
+      <section class="earn"><div class="row row--sb wrap"><div><b style="font-size:20px">${esc(me.name)}</b><br><small>${me.rating == null ? "No ratings yet" : me.rating + " rating"} · ${esc(S.user.vehicle)}</small></div>
         <label class="online">${S.rider.online ? "ONLINE" : "OFFLINE"}<span class="switch"><input type="checkbox" data-act="online" ${S.rider.online ? "checked" : ""} aria-label="Go online"><span></span></span></label></div>
         <small style="display:block;margin-top:14px">Available earnings</small><strong>${naira(S.rider.balance)}</strong>
-        <div class="earn__stats"><div><b>${S.rider.today}</b><small>Trips today</small></div><div><b>${S.rider.acceptance}%</b><small>Acceptance</small></div><div><b>${me.rating} ★</b><small>Rating</small></div></div></section>
+        <div class="earn__stats"><div><b>${S.rider.today}</b><small>Trips today</small></div><div><b>${S.rider.acceptance}%</b><small>Acceptance</small></div><div><b>${me.rating == null ? "New" : me.rating + " ★"}</b><small>Rating</small></div></div></section>
       ${
         task
           ? `<section class="job job--active"><div class="row row--sb wrap"><b>Active delivery · ${esc(task.tracking)}</b>${chip(task.status)}</div>
@@ -1197,6 +1200,7 @@
       <section class="card stack"><div class="row row--sb wrap"><h2 class="h" style="margin:0">${ic("shield")} Pending in escrow</h2><b>${naira(pendingAmt)}</b></div><p class="mute" style="margin:0;font-size:14px">Your ${Math.round(PRICING.CONFIG.riderShare * 100)}% share of each active delivery is held in escrow and lands in your balance as soon as you enter the recipient's 4-digit PIN. No approval needed.</p></section>
       <section class="earn"><small>Available earnings balance</small><strong>${naira(S.rider.balance)}</strong><button class="btn btn--o btn--sm" data-act="withdraw" ${S.rider.balance < 100 ? "disabled" : ""}>${ic("bank")}Withdraw to bank</button></section>
       <section class="card"><h2 class="h">Completed deliveries</h2>${done.length ? `<ul class="list">${done.map((p) => `<li><span class="ava ava--soft">${ic("box")}</span><div class="grow"><b>${esc(p.items)}</b><small>${esc(p.tracking)} · ${esc(fmtDay(p.history.slice(-1)[0][1]))}${p.rating ? " · rated " + p.rating.stars + "/5" : ""}</small></div><span class="amt">+${naira(riderShareOf(p))}</span></li>`).join("")}</ul>` : `<p class="mute">Deliveries you complete appear here.</p>`}</section>
+      <section class="card"><h2 class="h">What customers said</h2>${(S.rider.feedback || []).length ? `<ul class="list">${S.rider.feedback.map((f) => `<li><span class="ava ava--soft">${ic("star")}</span><div class="grow"><b>${stars(f.stars)} ${f.stars}/5</b>${f.tags.length ? `<small>${esc(f.tags.join(" · "))}</small>` : ""}${f.note ? `<p style="margin:4px 0 0">${esc(f.note)}</p>` : ""}<small class="mute">${esc(f.tracking)} · ${esc(fmtDay(f.at))}</small></div></li>`).join("")}</ul>` : `<p class="mute">Ratings from your customers appear here after each delivery.</p>`}</section>
       <section class="card"><h2 class="h">Payouts</h2>${S.rider.payouts.length ? `<ul class="list">${S.rider.payouts.map((w) => `<li><span class="ava ava--soft">${ic("bank")}</span><div class="grow"><b>Withdrawal · ${stLabel[w.status]}</b><small>${esc(w.sub)} · ${esc(fmtDay(w.at))}</small></div><span class="amt amt--neg">${naira(w.amt)}</span></li>`).join("")}</ul>` : `<p class="mute">No payouts yet.</p>`}</section></div>
       <aside class="stack"><section class="card stack"><h2 class="h" style="margin:0">Payout account</h2>${S.bank ? `<p><b>${esc(S.bank.bank)}</b><br><span class="mute">${esc(S.bank.acct)} · ${esc(S.bank.name)}</span></p>` : `<p class="mute">Add the bank account your earnings go to.</p>`}<button class="btn btn--line btn--sm" data-act="bank">${S.bank ? "Change account" : "Add bank account"}</button><p class="mute" style="font-size:13px;margin:0">Withdrawals are paid by AiMove operations, usually within 1 working day.</p></section></aside></div>`,
     };
@@ -1237,7 +1241,7 @@
           riders
             .map(
               (r) =>
-                `<tr><td><b>${esc(r.name)}</b><br><small class="mute">${esc(r.phone || "")}</small></td><td>${esc(r.vehicle)}</td><td class="mono">${esc(r.plate)}</td><td>${r.rating}</td><td>${r.trips}</td><td>${r.online ? `<span class="st st--DELIVERED">Online</span>` : `<span class="st st--CANCELLED">Offline</span>`}</td><td>${r.loc ? `<a class="link" href="${esc(gmapsLink({ lat: r.loc[0], lng: r.loc[1] }))}" target="_blank" rel="noopener">Open map</a><br><small class="mute">${esc(fmtTime(r.loc[2]))}</small>` : `<small class="mute">Not shared</small>`}</td></tr>`,
+                `<tr><td><b>${esc(r.name)}</b><br><small class="mute">${esc(r.phone || "")}</small></td><td>${esc(r.vehicle)}</td><td class="mono">${esc(r.plate)}</td><td>${r.rating == null ? "New" : `${r.rating} (${r.ratings})`}</td><td>${r.trips}</td><td>${r.online ? `<span class="st st--DELIVERED">Online</span>` : `<span class="st st--CANCELLED">Offline</span>`}</td><td>${r.loc ? `<a class="link" href="${esc(gmapsLink({ lat: r.loc[0], lng: r.loc[1] }))}" target="_blank" rel="noopener">Open map</a><br><small class="mute">${esc(fmtTime(r.loc[2]))}</small>` : `<small class="mute">Not shared</small>`}</td></tr>`,
             )
             .join("") ||
           `<tr><td colspan="7" class="mute">No approved riders yet. Approve rider applications in the admin console.</td></tr>`

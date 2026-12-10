@@ -841,6 +841,31 @@
       : c.partner
         ? `<span class="avatar avatar--gold">RT</span><div><b>Rheti</b><small>Rehohub Training Institute · partner course</small></div>`
         : `<span class="avatar">JO</span><div><b>${INSTRUCTOR}</b><small>Instructor, AiRise Employability Skills Training</small></div>`;
+    // Ratings: learners who have started the course rate it; learners of a trainer rate the trainer (api/lib/reviews.php).
+    const live = !params.has("preview") && (!c.status || c.status === "published");
+    if (live && window.RV) {
+      RV.css();
+      RV.panel($("[data-c-reviews]"), "airise_course", c.slug, {
+        title: false,
+        ask: "Rate this course",
+        empty: "No ratings yet. Finish a lesson, then tell other learners what you think.",
+      });
+      if (c.trainerId) {
+        const tb = $("[data-c-trainer-rv]");
+        RV.summaries("airise_trainer", [c.trainerId]).then((m) => {
+          const x = m[c.trainerId];
+          tb.innerHTML = `<p style="margin:0">${x ? RV.badge(x.avg, x.count) + " as a trainer · " : ""}<button type="button" class="rv-link" data-rate-trainer>Rate ${esc(c.trainer.split(" ")[0])}</button></p><div data-trainer-panel hidden style="margin-top:10px"></div>`;
+          tb.querySelector("[data-rate-trainer]").addEventListener("click", () => {
+            const box = tb.querySelector("[data-trainer-panel]");
+            box.hidden = !box.hidden;
+            if (!box.hidden && !box.dataset.done) {
+              box.dataset.done = "1";
+              RV.panel(box, "airise_trainer", c.trainerId, { title: "Rate " + c.trainer, ask: "How was " + c.trainer.split(" ")[0] + " as a trainer?" });
+            }
+          });
+        });
+      }
+    }
     if (T) {
       const heads = $$(".prose section h2");
       if (heads[1]) heads[1].textContent = "You'll leave able to";
