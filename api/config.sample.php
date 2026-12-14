@@ -55,7 +55,7 @@ return [
         'enabled'       => false,
         'since'         => '',          // '' = from the moment they are first switched on; or e.g. '2027-01-05'
         'launch_date'   => '',          // e.g. '2027-01-15'; '' = no launch email
-        'youtube_url'   => '',          // your YouTube channel; '' = the "watch on YouTube" line is left out
+        'youtube_url'   => 'https://www.youtube.com/channel/UC-sp0NujdzNiHIyOzLm7DtA', // '' = leave the YouTube line out
         'support_email' => 'info@rehohub.com',
         'support_phone' => '+234 805 651 6548',
         'max_per_run'   => 100,         // emails per hourly run (stay under your host's hourly limit)

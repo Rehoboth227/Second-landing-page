@@ -61,9 +61,12 @@ function ef_support_phone(): string
 }
 
 /** The YouTube line, or '' while no channel address is set (so no placeholder ever reaches anyone). */
+const EF_YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/UC-sp0NujdzNiHIyOzLm7DtA';
+
+/** The YouTube line. Uses Rehohub's channel unless the settings give another address ('' leaves the line out). */
 function ef_youtube_line(string $what): string
 {
-    $yt = trim((string) (ef_cfg()['youtube_url'] ?? ''));
+    $yt = trim((string) (ef_cfg()['youtube_url'] ?? EF_YOUTUBE_CHANNEL));
     return $yt === '' ? '' : "Prefer to watch? Our YouTube channel has short walkthroughs, including $what: $yt";
 }
 

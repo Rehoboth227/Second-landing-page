@@ -1153,14 +1153,14 @@ follows the "Rehohub email flows" Word document. **Nothing is sent until you swi
     'enabled'       => true,
     'since'         => '',            // '' = only people who join or are approved from now on
     'launch_date'   => '',            // e.g. '2027-01-15' sends the launch email that morning; '' = none
-    'youtube_url'   => '',            // your channel address; until it is set the YouTube line is left out
+    'youtube_url'   => 'https://www.youtube.com/channel/UC-sp0NujdzNiHIyOzLm7DtA', // Rehohub's channel; '' = leave the line out
     'support_email' => 'info@rehohub.com',
     'support_phone' => '+234 805 651 6548',
     'max_per_run'   => 100,
 ],
 ```
 
-   You can fill in `youtube_url` and `launch_date` later; the change takes effect on the next run. Optional: add
+   If you leave `youtube_url` out, Rehohub's channel is used. You can set `launch_date` later; the change takes effect on the next run. Optional: add
    `'reply_to' => 'info@rehohub.com'` inside the `'mail'` block if you would rather replies reach a real inbox
    instead of the no-reply mailbox (see the Word document, "Setting up no-reply and the autoresponder").
 4. The emails go out from the **hourly cron job** you already have (`php .../api/cron.php`). The welcome,
