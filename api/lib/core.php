@@ -541,29 +541,33 @@ function site_url(string $path = ''): string
     return rtrim((string) (config()['site_url'] ?? ''), '/') . '/' . ltrim($path, '/');
 }
 
-function send_mail(string $to, string $subject, string $body): bool
+/** $extra: additional header lines (e.g. List-Unsubscribe) for marketing emails. */
+function send_mail(string $to, string $subject, string $body, array $extra = []): bool
 {
+    $extra = array_values(array_filter($extra, fn ($h) => is_string($h) && !preg_match('/[\r\n]/', $h)));
     $m = config()['mail'] ?? [];
     $fromEmail = (string) ($m['from_email'] ?? 'no-reply@localhost');
     $fromName = (string) ($m['from_name'] ?? 'Rehohub');
+    $replyTo = (string) ($m['reply_to'] ?? '') ?: $fromEmail;
     $body .= "\n\n--\nRehohub · " . site_url() . "\nYou received this email because of activity on your Rehohub account. If this wasn't you, you can ignore it.";
     $transport = $m['transport'] ?? 'mail';
     try {
         if ($transport === 'log' && is_dev()) {
             // Development only: write the email to a file instead of sending it.
             $file = (string) ($m['log_file'] ?? sys_get_temp_dir() . '/rehohub-mail.log');
-            file_put_contents($file, json_encode(['to' => $to, 'subject' => $subject, 'body' => $body]) . "\n", FILE_APPEND | LOCK_EX);
+            file_put_contents($file, json_encode(['to' => $to, 'subject' => $subject, 'body' => $body, 'headers' => $extra]) . "\n", FILE_APPEND | LOCK_EX);
             return true;
         }
         if ($transport === 'smtp') {
-            return smtp_send($m, $fromEmail, $fromName, $to, $subject, $body);
+            return smtp_send($m, $fromEmail, $fromName, $to, $subject, $body, $extra, $replyTo);
         }
         $headers = [
             'From: ' . mime_name($fromName) . " <$fromEmail>",
-            'Reply-To: ' . $fromEmail,
+            'Reply-To: ' . $replyTo,
             'MIME-Version: 1.0',
             'Content-Type: text/plain; charset=UTF-8',
             'Content-Transfer-Encoding: 8bit',
+            ...$extra,
         ];
         return mail($to, mime_name($subject), $body, implode("\r\n", $headers), '-f' . $fromEmail);
     } catch (Throwable $e) {
@@ -578,7 +582,7 @@ function mime_name(string $s): string
 }
 
 /** Minimal SMTP client (SSL on 465, or STARTTLS on 587) with AUTH LOGIN. */
-function smtp_send(array $m, string $fromEmail, string $fromName, string $to, string $subject, string $body): bool
+function smtp_send(array $m, string $fromEmail, string $fromName, string $to, string $subject, string $body, array $extra = [], string $replyTo = ''): bool
 {
     $host = (string) ($m['smtp_host'] ?? '');
     $port = (int) ($m['smtp_port'] ?? 465);
@@ -629,11 +633,13 @@ function smtp_send(array $m, string $fromEmail, string $fromName, string $to, st
         'Date: ' . date('r'),
         'From: ' . mime_name($fromName) . " <$fromEmail>",
         "To: <$to>",
+        'Reply-To: ' . ($replyTo ?: $fromEmail),
         'Subject: ' . mime_name($subject),
         'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $ehloHost . '>',
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: base64',
+        ...$extra,
     ]);
     $data = $headers . "\r\n\r\n" . rtrim(chunk_split(base64_encode($body), 76, "\r\n")) . "\r\n.";
     $cmd($data, [250]);

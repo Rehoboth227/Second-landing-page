@@ -44,6 +44,21 @@ return [
         'smtp_port'  => 465,            // 465 = SSL
         'smtp_user'  => 'no-reply@rehohub.com',
         'smtp_pass'  => 'PUT-THE-MAILBOX-PASSWORD-HERE',
+        'reply_to'   => '',             // optional: where replies go. '' = the From address (no-reply)
+    ],
+
+    // Email flows: welcome, help and reminder emails for each role, review requests, the launch email
+    // (api/lib/email_flows.php; sent by the hourly cron job). Off until 'enabled' => true.
+    // Only people who join or are approved after switching on get them; the launch email goes to
+    // everyone who joined before 'launch_date', once, from 9am Lagos time on that day.
+    'email_flows' => [
+        'enabled'       => false,
+        'since'         => '',          // '' = from the moment they are first switched on; or e.g. '2027-01-05'
+        'launch_date'   => '',          // e.g. '2027-01-15'; '' = no launch email
+        'youtube_url'   => '',          // your YouTube channel; '' = the "watch on YouTube" line is left out
+        'support_email' => 'info@rehohub.com',
+        'support_phone' => '+234 805 651 6548',
+        'max_per_run'   => 100,         // emails per hourly run (stay under your host's hourly limit)
     ],
 
     // Google Maps for AiMove (optional). Leave both '' to use estimated distances and the

@@ -1128,6 +1128,60 @@ Who can rate what (the server checks every time):
 - **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
   reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
 
+## Updating a site that is already live: email flows (14 December 2026, 10:10 WAT)
+
+Each role now gets a short series of automatic emails from no-reply@rehohub.com: a welcome listing what they can
+do, a "where to find help" email two days later, and a reminder if they haven't taken the first step (no order, no
+product, never gone online...). Applicants get "we've received your application" and, if refused, the reason. There
+are also review requests the day after a delivery, a "your account opens our other products" email on day 14, a
+"we've saved your place" email after 30 days without signing in, and a one-off launch announcement. The wording
+follows the "Rehohub email flows" Word document. **Nothing is sent until you switch it on (step 3).**
+
+1. **Database first.** In cPanel → **phpMyAdmin** → your database → **SQL**, paste everything from
+   `database/migrations-018-email-flows.sql` and press **Go**. It adds three small tables and is safe to run again.
+2. Upload these files (new ones and replacements):
+
+- `api/index.php`, `api/cron.php`, `api/lib/core.php`
+- `api/lib/email_flows.php` (new)
+- `account/unsubscribe.html` (new), `assets/js/account.js`
+
+3. **Switch it on** when you are ready. In your private settings file (`rehohub-config.php` or `api/config.php`),
+   add this block (it is also in `api/config.sample.php`) and change the values:
+
+```php
+'email_flows' => [
+    'enabled'       => true,
+    'since'         => '',            // '' = only people who join or are approved from now on
+    'launch_date'   => '',            // e.g. '2027-01-15' sends the launch email that morning; '' = none
+    'youtube_url'   => '',            // your channel address; until it is set the YouTube line is left out
+    'support_email' => 'info@rehohub.com',
+    'support_phone' => '+234 805 651 6548',
+    'max_per_run'   => 100,
+],
+```
+
+   You can fill in `youtube_url` and `launch_date` later; the change takes effect on the next run. Optional: add
+   `'reply_to' => 'info@rehohub.com'` inside the `'mail'` block if you would rather replies reach a real inbox
+   instead of the no-reply mailbox (see the Word document, "Setting up no-reply and the autoresponder").
+4. The emails go out from the **hourly cron job** you already have (`php .../api/cron.php`). The welcome,
+   application-received and decision emails are also sent straight away when someone confirms their email, applies,
+   or is approved or refused.
+
+How it behaves:
+
+- Each email goes to each person once (the `email_flow_log` table records it). Switching on never mails your
+  existing users, except the launch email, which goes once to everyone who joined before the launch date.
+- Reminders are checked when due: if the person has already done the thing, the reminder is skipped.
+  An email more than 7 days overdue is skipped rather than sent late.
+- When an administrator approves or refuses an application, the person gets the fuller welcome / decision email
+  instead of the old one-line "Update on your Rehohub account" (suspensions and reinstatements still use the old one).
+- Tips, reminders, the come-back, cross-sell and launch emails carry an **Unsubscribe** link
+  (`account/unsubscribe.html`) and a List-Unsubscribe header. Account emails (welcome, help, applications,
+  review requests) are always sent.
+- At most `max_per_run` emails go per hourly run; the rest wait for the next hour. Most shared hosts allow a few
+  hundred emails an hour, so check your plan's limit in cPanel before raising it.
+- To stop everything at once, set `'enabled' => false`.
+
 ## Going live with Flutterwave (the staff-only live test)
 
 Do this once both sections above are on your site. Flutterwave's agreement asks for a 1–2 week live test with your

@@ -49,6 +49,7 @@ require __DIR__ . '/lib/airise_series.php';
 require __DIR__ . '/lib/roles.php';
 require __DIR__ . '/lib/app_clients.php';
 require __DIR__ . '/lib/reviews.php';
+require __DIR__ . '/lib/email_flows.php';
 
 security_headers();
 set_exception_handler(function (Throwable $e) {
@@ -120,6 +121,7 @@ $routes = [
     'GET session' => 'r_session',
     'POST auth/register' => 'r_register',
     'POST auth/verify' => 'r_verify',
+    'POST email/unsubscribe' => 'r_email_unsubscribe',
     'POST auth/resend' => 'r_resend',
     'POST auth/login' => 'r_login',
     'POST auth/logout' => 'r_logout',
@@ -395,6 +397,7 @@ function r_verify(): never
     use_token((int) $t['id']);
     audit($uid, 'email_verified', $uid);
     notify_admins_of_pending($uid);
+    ef_run_user($uid); // welcome / application-received emails (when email flows are switched on)
     $u = row('SELECT * FROM users WHERE id = ?', [$uid]);
     if (in_array($u['status'], CAN_LOG_IN, true)) {
         sign_in($u);
@@ -593,6 +596,7 @@ function r_apply(): never
     if ($status === 'pending') {
         notify_admins_of_pending($uid);
     }
+    ef_run_user($uid, $product, $role);
     ok(session_payload() + ['message' => $status === 'pending' ? 'Application sent. We will email you when it is reviewed.' : 'Added to your account.']);
 }
 
@@ -777,7 +781,11 @@ function r_admin_decide(): never
         'suspend' => "Your $what access has been suspended." . ($note ? "\n\nReason: $note" : '') . "\n\nContact info@rehohub.com if you have questions.",
         'reinstate' => "Your $what access has been restored. Sign in: " . site_url('account/login.html'),
     ][$decision];
-    send_mail($m['email'], 'Update on your Rehohub account', "Hello {$m['full_name']},\n\n$msg");
+    // With email flows on, approvals and refusals get the fuller welcome / decision email instead.
+    $flowSent = in_array($decision, ['approve', 'reject'], true) && ef_run_user((int) $m['user_id'], $m['product'], $m['role']) > 0;
+    if (!$flowSent) {
+        send_mail($m['email'], 'Update on your Rehohub account', "Hello {$m['full_name']},\n\n$msg");
+    }
     ok(['message' => 'Saved.', 'status' => $next[1]]);
 }
 

@@ -433,6 +433,32 @@
     }
   };
 
+  // From the unsubscribe link in tips and reminder emails: account/unsubscribe.html#<user id>.<token>
+  P.unsubscribe = async () => {
+    const out = $("#out");
+    const token = location.hash.slice(1);
+    clearHash();
+    if (!/^\d+\.[a-f0-9]{32}$/.test(token)) {
+      out.innerHTML = `<div class="note note--bad">This page needs the link from your email. Open the link again.</div>`;
+      return;
+    }
+    const send = async (subscribe) => {
+      try {
+        const r = await RH.call("email/unsubscribe", { method: "POST", body: { token, subscribe } });
+        out.innerHTML = `<div class="big-ico" aria-hidden="true">✓</div><h1 class="center" tabindex="-1">${subscribe ? "Subscribed again" : "Unsubscribed"}</h1>
+          <div class="note note--ok">${esc(r.message)}</div>
+          ${subscribe ? "" : `<button class="btn btn--line btn--block" type="button" id="resub">Changed your mind? Subscribe again</button>`}
+          <a class="btn btn--ghost btn--block" href="index.html">Go to My account</a>`;
+        $("h1", out).focus();
+        const b = $("#resub", out);
+        if (b) b.addEventListener("click", () => send(true));
+      } catch (e) {
+        out.innerHTML = `<div class="note note--bad">${esc(e.message)}</div><a class="btn btn--line btn--block" href="mailto:info@rehohub.com">Email us to unsubscribe</a>`;
+      }
+    };
+    send(false);
+  };
+
   P.forgot = () => {
     const f = $("#forgot");
     f.addEventListener("submit", (e) => {
