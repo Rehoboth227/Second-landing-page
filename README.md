@@ -1,7 +1,5 @@
 # Rehohub — Website
 
-_Last updated: 14 December 2026, 11:03 WAT_
-
 A responsive website for **Rehohub**, written in plain **HTML, CSS and JavaScript**, with a small
 **PHP + MySQL** account system (`api/`) shared by all products. There is no build step or framework:
 every page is a finished `.html` file you can edit directly. To put the account system live, follow

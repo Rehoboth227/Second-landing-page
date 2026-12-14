@@ -1128,7 +1128,7 @@ Who can rate what (the server checks every time):
 - **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
   reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
 
-## Updating a site that is already live: email flows (14 December 2026, 10:10 WAT)
+## Updating a site that is already live: email flows (14 December 2026, 11:05 WAT)
 
 Each role now gets a short series of automatic emails from no-reply@rehohub.com: a welcome listing what they can
 do, a "where to find help" email two days later, and a reminder if they haven't taken the first step (no order, no
@@ -1181,6 +1181,21 @@ How it behaves:
 - At most `max_per_run` emails go per hourly run; the rest wait for the next hour. Most shared hosts allow a few
   hundred emails an hour, so check your plan's limit in cPanel before raising it.
 - To stop everything at once, set `'enabled' => false`.
+
+## Updating a site that is already live: Havibank, RehoDez and the AiPay logo (14 December 2026, 11:05 WAT)
+
+Website pages and pictures only: no database or settings changes. Upload these files (new ones and replacements):
+
+- `services/havibank.html` (AiPay's real features instead of placeholder figures)
+- `services/rehodez.html`, `index.html` (RehoDez as a branding, marketing and social media studio, with a portfolio)
+- `assets/img/rehodez/site-rehohub.jpg`, `assets/img/rehodez/site-rheti.jpg` (new)
+- The video poster pictures used by the RehoDez portfolio (new):
+  `assets/media/aimove/aimove-intro.jpg`, `assets/media/aimove/aimove-customer-tour.jpg`,
+  `assets/media/airise/airise-intro.jpg`, `assets/media/airise/airise-learner-tour.jpg`,
+  `assets/media/greenfed/greenfed-intro.jpg`, `assets/media/greenfed/greenfed-tour.jpg`,
+  `assets/media/rehohub/rehohub-signup-guide.jpg`, `assets/media/rehohub/rehohub-add-services-guide.jpg`
+  (and the matching `.mp4` videos in the same folders, if they are not on the server yet)
+- `assets/img/aipay/logo.png`, `logo-white.png`, `mark.png`, `mark-1024.png` (new: the AiPay logo files)
 
 ## Going live with Flutterwave (the staff-only live test)
 
