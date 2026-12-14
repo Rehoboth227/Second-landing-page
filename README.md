@@ -1,5 +1,7 @@
 # Rehohub — Website
 
+_Last updated: 14 December 2026, 11:03 WAT_
+
 A responsive website for **Rehohub**, written in plain **HTML, CSS and JavaScript**, with a small
 **PHP + MySQL** account system (`api/`) shared by all products. There is no build step or framework:
 every page is a finished `.html` file you can edit directly. To put the account system live, follow
@@ -52,9 +54,13 @@ products/airise/               AiRise product: straight to sign-in and the platf
   learn.html                     course player, e.g. learn.html?course=adaptability
   trainer.html                   trainer studio: course list and four-step course upload
 account/                       Rehohub accounts: login, register, verify, forgot, reset, invite,
-                               setup (first admin, one time), index (My account), admin (console)
+                               setup (first admin, one time), index (My account), admin (console),
+                               unsubscribe (the link in tips and reminder emails)
 api/                           Account API (PHP 8.1+): index.php (all routes), lib/core.php,
                                config.sample.php (copy outside public_html; see DEPLOY.md)
+api/lib/email_flows.php        Automatic emails for every role (welcome, help, reminders, review requests,
+                               launch). Sent by api/cron.php every hour; off until switched on in the settings
+api/cron.php                   Hourly and daily jobs (cPanel > Cron Jobs): payments catch-up, payouts, email flows
 database/schema.sql            MySQL tables, imported once in phpMyAdmin
 assets/js/rh-auth.js           Browser helper: talks to /api, role checks, page guard for apps
 assets/js/account.js           Logic for the account pages and admin console
@@ -73,6 +79,8 @@ assets/css/airise-app.css      AiRise app pages (dashboard, course player, train
 assets/js/airise-app.js        AiRise course data, dashboard and course player (data from the API)
 assets/js/airise-trainer.js    Trainer studio: course list, upload wizard, quiz builder
 assets/img/                    Logos, favicon and photography
+assets/img/aipay/logo.png      AiPay logo (cart mark and word): logo.png on light, logo-white.png on blue or
+                               dark; mark.png / mark-1024.png square app-style icons
 assets/media/aipay/            AiPay walkthrough videos and their poster frames
 ```
 
@@ -231,6 +239,17 @@ Local testing needs PHP and MySQL: point the `REHOHUB_CONFIG` environment variab
 file with `'env' => 'development'` (which also allows `'mail' => ['transport' => 'log']` to write
 emails to a file instead of sending them).
 
+## Email flows
+
+`api/lib/email_flows.php` sends each role a short series of plain-text emails from the no-reply
+address: a welcome, a "where to find help" email two days later, and a reminder if they haven't taken
+their first step. Applicants also get "application received" and the decision. On top of that come
+review requests, a day-14 "your account opens our other products" email, a 30-day come-back email and a
+one-off launch email. Each person gets each email once (`email_flow_log` table); reminders are skipped
+when no longer needed. Tips and reminders carry an unsubscribe link (`account/unsubscribe.html`).
+Settings: the `email_flows` block in the private config (see DEPLOY.md, "email flows"). The help emails
+link to the Rehohub YouTube channel: https://www.youtube.com/channel/UC-sp0NujdzNiHIyOzLm7DtA
+
 ## Brand application
 
 | Guideline                                        | Implementation                                                                 |
@@ -246,7 +265,8 @@ and the navy and gold of AiRise and Rheti (Rheti uses Poppins, per its brand gui
 
 ## Before launch
 
-- The App Store / Google Play links are placeholders. Card payments (Paystack or Flutterwave) are not connected yet; payments are by bank transfer, confirmed by an administrator.
+- The App Store / Google Play links are placeholders. Card payments run through Flutterwave once it is switched on (see "Online payments"); until then payments are by bank transfer, confirmed by an administrator.
+- The email flows are off until `'enabled' => true` is set in the private config, and the launch email needs `launch_date`.
 - AiMove, AiRise and Rheti have no product email yet and use info@rehohub.com.
 - The AiRise assessment page publishes only the structure and rules of the assessments.
   Keep answer keys, model answers and marking guides out of this public site.
