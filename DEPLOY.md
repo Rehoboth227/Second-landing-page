@@ -1128,6 +1128,24 @@ Who can rate what (the server checks every time):
 - **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
   reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
 
+## Updating a site that is already live: up to 5 photos per AiPay product (18 December 2026)
+
+Sellers can now add **1 to 5 photos** to each product (at least one is required). The first photo is the main
+one, shown in the store, cart, orders and receipts; sellers can change it with **Make main**. Buyers see all the
+photos on the product page and tap the small ones to see them large. Products saved before keep their one photo.
+
+1. **Database first.** In cPanel → **phpMyAdmin** → your database → **SQL**, paste everything from
+   `database/migrations-020-aipay-product-photos.sql` and press **Go**. It adds one column and is safe to run again.
+2. Upload these files (replacements):
+
+- `api/lib/aipay.php`
+- `assets/js/aipay-app.js`, `assets/css/aipay-app.css`
+
+3. **Check it.** Open one of your products (**Products** → tap the product), add a second photo, press **Save**,
+   then open the product in the store: the small photos appear under the big one.
+
+Products that have no photo yet stay in the store, but the seller must add one the next time they edit them.
+
 ## Updating a site that is already live: short AiPay store links (18 December 2026)
 
 Each AiPay store now has a short link, **www.rehohub.com/aipay/<handle>** (for example

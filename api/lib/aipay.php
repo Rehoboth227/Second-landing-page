@@ -597,12 +597,36 @@ function aipay_download_of(int $productId): ?array
     return row('SELECT f.* FROM aipay_downloads d JOIN aipay_files f ON f.id = d.file_id WHERE d.product_id = ?', [$productId]);
 }
 
+const AIPAY_MAX_PHOTOS = 5; // photos per product (at least 1)
+
+/** True once migration 020 has added aipay_products.images (until then, products have one photo). */
+function aipay_photos_ready(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        $ready = (bool) row("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'aipay_products' AND column_name = 'images'");
+    }
+    return $ready;
+}
+
+/** A product's photo ids in order, the main photo first. Products from before multiple photos have just image_id. */
+function aipay_product_photos(array $p): array
+{
+    $ids = [];
+    foreach (explode(',', (string) ($p['images'] ?? '')) as $x) {
+        if (ctype_digit(trim($x)) && (int) $x > 0) $ids[] = (int) $x;
+    }
+    if (!$ids && !empty($p['image_id'])) $ids = [(int) $p['image_id']];
+    return array_slice(array_values(array_unique($ids)), 0, AIPAY_MAX_PHOTOS);
+}
+
 function aipay_product_out(array $p, bool $owner = false): array
 {
     $f = aipay_download_of((int) $p['id']);
     $out = [
         'id' => (int) $p['id'], 'name' => $p['name'], 'category' => $p['category'], 'price' => (int) $p['price'],
         'stock' => $f ? 1 : (int) $p['stock'], 'description' => $p['description'], 'image_id' => $p['image_id'] ? (int) $p['image_id'] : null,
+        'images' => aipay_product_photos($p),
         'merchant_id' => (int) $p['merchant_id'], 'store' => $p['business_name'] ?? null,
         'city' => $p['city'] ?? null, 'state' => $p['state'] ?? null,
         'digital' => (bool) $f, 'format' => $f ? strtoupper(pathinfo($f['name'], PATHINFO_EXTENSION)) : null, 'file_size' => $f ? (int) $f['size'] : null,
@@ -791,7 +815,22 @@ function r_aipay_product_save(): never
     $price = int_in('price');
     $stock = int_in('stock');
     $desc = str_in('description', 600);
-    $img = int_in('image_id');
+    // Photos: image_ids is the list in order (main photo first). Older app versions send only image_id: that
+    // becomes the main photo, and the product's other photos are kept.
+    $in = input();
+    $current = $id ? row('SELECT * FROM aipay_products WHERE id = ? AND merchant_id = ? AND active = 1', [$id, $uid]) : null;
+    if (isset($in['image_ids']) && is_array($in['image_ids'])) {
+        $photos = [];
+        foreach ($in['image_ids'] as $x) {
+            if ((is_int($x) || (is_string($x) && ctype_digit($x))) && (int) $x > 0) $photos[] = (int) $x;
+        }
+        $photos = array_values(array_unique($photos));
+    } else {
+        $main = int_in('image_id');
+        $photos = $current ? aipay_product_photos($current) : [];
+        if ($main) $photos = array_values(array_unique(array_merge([$main], $photos)));
+        $photos = array_slice($photos, 0, AIPAY_MAX_PHOTOS);
+    }
     $fileId = int_in('file_id');
     $file = $fileId ? row('SELECT * FROM aipay_files WHERE id = ? AND owner_id = ? AND received = size', [$fileId, $uid]) : null;
     $e = [];
@@ -805,23 +844,37 @@ function r_aipay_product_save(): never
     if (!in_array($cat, AIPAY_CATEGORIES, true)) $e['category'] = 'Choose a category.';
     if ($price < 50 || $price > 50000000) $e['price'] = 'Enter a price between NGN 50 and NGN 50,000,000.';
     if (!$file && $stock > 100000) $e['stock'] = 'Enter a quantity up to 100,000.';
-    if ($img && !row('SELECT 1 FROM aipay_images WHERE id = ? AND owner_id = ?', [$img, $uid])) $e['image_id'] = 'Upload the picture again.';
-    if ($e) {
-        fail(422, 'invalid', 'Please check the highlighted fields.', $e);
+    if (!$photos) {
+        $e['image_ids'] = 'Add at least one photo of the product.';
+    } elseif (count($photos) > AIPAY_MAX_PHOTOS) {
+        $e['image_ids'] = 'You can add up to ' . AIPAY_MAX_PHOTOS . ' photos.';
+    } else {
+        $mine = q('SELECT id FROM aipay_images WHERE owner_id = ? AND id IN (' . implode(',', array_fill(0, count($photos), '?')) . ')',
+            array_merge([$uid], $photos))->fetchAll(PDO::FETCH_COLUMN);
+        if (count($mine) !== count($photos)) $e['image_ids'] = 'A photo did not upload properly. Remove it and add it again.';
     }
+    if (isset($e['image_ids'])) $e['image_id'] = $e['image_ids']; // older app versions show it under image_id
+    if ($e) {
+        fail(422, 'invalid', count($e) === 2 && isset($e['image_ids']) ? $e['image_ids'] : 'Please check the highlighted fields.', $e);
+    }
+    $img = $photos[0];
+    $list = implode(',', $photos);
     if ($id) {
-        if (!row('SELECT 1 FROM aipay_products WHERE id = ? AND merchant_id = ? AND active = 1', [$id, $uid])) {
+        if (!$current) {
             fail(404, 'not_found', 'Product not found.');
         }
         q('UPDATE aipay_products SET name = ?, category = ?, price = ?, stock = ?, description = ?, image_id = ? WHERE id = ? AND merchant_id = ?',
-            [$name, $cat, $price, $stock, $desc ?: null, $img ?: null, $id, $uid]);
+            [$name, $cat, $price, $stock, $desc ?: null, $img, $id, $uid]);
     } else {
         if ((int) row('SELECT COUNT(*) n FROM aipay_products WHERE merchant_id = ? AND active = 1', [$uid])['n'] >= 500) {
             fail(422, 'invalid', 'You can list up to 500 products.');
         }
         q('INSERT INTO aipay_products (merchant_id, name, category, price, stock, description, image_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [$uid, $name, $cat, $price, $stock, $desc ?: null, $img ?: null]);
+            [$uid, $name, $cat, $price, $stock, $desc ?: null, $img]);
         $id = (int) db()->lastInsertId();
+    }
+    if (aipay_photos_ready()) {
+        q('UPDATE aipay_products SET images = ? WHERE id = ? AND merchant_id = ?', [$list, $id, $uid]);
     }
     // A product with a file is a digital download; removing the file makes it a physical product again.
     if ($file) {

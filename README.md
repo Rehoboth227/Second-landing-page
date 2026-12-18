@@ -148,6 +148,14 @@ Every live seller has their own page listing only their products, with a short l
 - The short link is shown (with a copy button) under the logo in the seller's menu and copied by **Share this
   store**. Inside the app, product cards still link to `aipay.html#/s/<id>-<store-name>`, which keeps working.
 
+## AiPay product photos
+
+Each product has 1 to 5 photos (`AIPAY_MAX_PHOTOS` in `api/lib/aipay.php`). Their ids are kept in order in
+`aipay_products.images` (e.g. `12,15,18`); the first is the main photo and is also kept in `image_id`, which the
+store list, cart, orders and receipts use. The seller's product form has photo slots (add several at once, drag
+and drop, **Make main**, remove); the buyer's product page shows the main photo with small photos under it.
+Older app versions that send only `image_id` change the main photo and keep the others.
+
 ## AiPay influencer links
 
 Influencers (an AiPay role anyone can add, no approval) share `aipay.html#/r/<id>-<name>`. It opens the

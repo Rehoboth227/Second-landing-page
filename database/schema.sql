@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS aipay_products (
   stock        INT UNSIGNED NOT NULL DEFAULT 0,
   sold         INT UNSIGNED NOT NULL DEFAULT 0,
   description  VARCHAR(600) NULL,
-  image_id     INT UNSIGNED NULL,
+  image_id     INT UNSIGNED NULL,                 -- main photo (the first of images)
+  images       VARCHAR(120) NULL,             -- up to 5 photo ids in order, e.g. 12,15,18
   active       TINYINT(1)   NOT NULL DEFAULT 1,
   created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

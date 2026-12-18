@@ -301,6 +301,78 @@
       take(e.dataTransfer.files[0]);
     });
   }
+  // Product photos: 1 to 5 per product, the first is the main photo (shown in the store, cart and orders).
+  const MAX_PHOTOS = 5;
+  const photoOf = (p) => (p && p.images && p.images.length ? p.images : p && p.image_id ? [p.image_id] : []);
+  function bindPhotos(boxSel, start) {
+    const boxEl = $(boxSel);
+    const photos = start.slice(0, MAX_PHOTOS);
+    let busy = 0;
+    const draw = () => {
+      const tiles = photos
+        .map(
+          (id, i) => `<li class="ph${i === 0 ? " ph--main" : ""}"><img src="${esc(img(id))}" alt="Product photo ${i + 1}${i === 0 ? " (main photo)" : ""}" />
+          ${i === 0 ? `<span class="ph__badge">Main photo</span>` : `<button type="button" class="ph__main" data-main="${i}">Make main</button>`}
+          <button type="button" class="ph__rm" data-rm="${i}" aria-label="Remove photo ${i + 1}">${ic("x")}</button></li>`,
+        )
+        .join("");
+      const busyTiles = Array.from({ length: busy }, () => `<li class="ph ph--busy"><div class="spin" role="status" aria-label="Uploading a photo"></div></li>`).join("");
+      const room = MAX_PHOTOS - photos.length - busy;
+      const add =
+        room > 0
+          ? `<li class="ph ph--add"><label>${ic("plus")}<span>${photos.length ? "Add photo" : "Add photos"}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple class="sr" /></label></li>`
+          : "";
+      $(".photos__grid", boxEl).innerHTML = tiles + busyTiles + add;
+      $(".photos__count", boxEl).textContent = `${photos.length} of ${MAX_PHOTOS} photos`;
+      $("input[name=image_ids]", boxEl).value = photos.join(",");
+      if (photos.length && boxEl.classList.contains("has-error")) {
+        boxEl.classList.remove("has-error");
+        const er = $("small.err", boxEl);
+        if (er) er.remove();
+      }
+      const inp = $("input[type=file]", boxEl);
+      if (inp) inp.addEventListener("change", (e) => take([...e.target.files]));
+    };
+    const take = async (files) => {
+      files = files.filter((f) => f && /^image\//.test(f.type));
+      const room = MAX_PHOTOS - photos.length - busy;
+      if (files.length > room) toast(room > 0 ? `Only ${room} more photo${room === 1 ? "" : "s"} can be added (${MAX_PHOTOS} at most).` : `You can add up to ${MAX_PHOTOS} photos.`);
+      files = files.slice(0, Math.max(0, room));
+      for (const file of files) {
+        busy++;
+        draw();
+        try {
+          photos.push(await uploadImage(file));
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          busy--;
+          draw();
+        }
+      }
+    };
+    boxEl.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-rm]");
+      const mk = e.target.closest("[data-main]");
+      if (rm) photos.splice(+rm.dataset.rm, 1);
+      else if (mk) photos.unshift(photos.splice(+mk.dataset.main, 1)[0]);
+      else return;
+      draw();
+    });
+    boxEl.addEventListener("dragover", (e) => (e.preventDefault(), boxEl.classList.add("is-over")));
+    boxEl.addEventListener("dragleave", () => boxEl.classList.remove("is-over"));
+    boxEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      boxEl.classList.remove("is-over");
+      take([...e.dataTransfer.files]);
+    });
+    draw();
+    return { photos, busy: () => busy > 0 };
+  }
+  const photosBox = (id) =>
+    `<div class="photos field" id="${id}"><ul class="photos__grid"></ul>
+      <p class="photos__hint"><b class="photos__count"></b> · Add at least 1 and up to ${MAX_PHOTOS} photos (JPG or PNG). The first is the main photo buyers see in the store; use <i>Make main</i> to change it. You can also drag photos here.</p>
+      <input type="hidden" name="image_ids" /></div>`;
   const uploadBox = (id, imageId, label) =>
     `<div class="upload" id="${id}"><div class="upload__pic">${imageId ? `<img src="${esc(img(imageId))}" alt="${esc(label)}" />` : `<span class="upload__ico">${ic("doc")}</span><small>JPG or PNG smaller than 15MB</small>`}</div>
       <p>Drag and drop your image here</p><label class="btn btn--sm">Choose file<input type="file" accept="image/jpeg,image/png,image/webp" class="sr" /></label></div>`;
@@ -682,7 +754,8 @@
     const inCart = cart.get().items.find((i) => i.id === p.id);
     const box = modal(
       `${xBtn}${back()}${inCart ? `<button type="button" class="rm-item" id="rmItem">${ic("x")}Remove item</button>` : ""}<h2 class="mh">Product Details</h2><div class="pd">
-      <div class="pd__img">${p.image_id ? `<img src="${esc(img(p.image_id))}" alt="${esc(p.name)}" />` : ic("bag")}</div>
+      <div class="pd__gallery">${photoOf(p).length ? `<div class="pd__img"><img src="${esc(img(photoOf(p)[0]))}" alt="${esc(p.name)}" id="pdMain" /></div>` : `<div class="pd__img">${ic("bag")}</div>`}
+        ${photoOf(p).length > 1 ? `<div class="pd__thumbs" role="group" aria-label="More photos">${photoOf(p).map((id, i) => `<button type="button" class="pd__thumb${i === 0 ? " is-on" : ""}" data-photo="${id}" aria-label="Photo ${i + 1} of ${photoOf(p).length}" aria-pressed="${i === 0}"><img src="${esc(img(id))}" alt="" loading="lazy" /></button>`).join("")}</div>` : ""}</div>
       <div class="pd__body"><h3>${esc(p.name)}</h3><p class="pd__price">${ngn(p.price)}</p>
         <p class="pd__store"><a href="${shopHash(p.merchant_id, p.store || "store")}" data-close>${esc(p.store)}</a>${p.city ? " · " + esc(p.city) + ", " + esc(p.state) : ""} <span data-pd-rating></span></p>
         ${p.digital ? `<p class="alert alert--info" style="margin:0">${ic("doc")} Digital download: ${esc(p.format)}, ${mb(p.file_size)}. Download it from <b>My orders</b> as soon as the store confirms your payment. Nothing is delivered.</p>` : p.stock > 0 ? `<div class="pd__qty"><span>Quantity</span>${stepper("pq", 1)}</div>` : `<p class="soldout">Sold out</p>`}
@@ -692,6 +765,16 @@
       </div></div>`,
       "modal--wide",
     );
+    // Photo gallery: tap a small photo to show it large.
+    box.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-photo]");
+      if (!t) return;
+      $("#pdMain", box).src = img(+t.dataset.photo);
+      $$(".pd__thumb", box).forEach((b) => {
+        b.classList.toggle("is-on", b === t);
+        b.setAttribute("aria-pressed", String(b === t));
+      });
+    });
     const pr = $("[data-pd-rating]", box);
     if (pr && p.merchant_id)
       RV.summaries("aipay_store", [p.merchant_id]).then((m) => {
@@ -1858,10 +1941,10 @@
             ${select("category", "Category", r.categories, p ? p.category : (ME.store && ME.store.category) || "", "Select category")}
             <label class="field"><span>Description of product</span><textarea name="description" maxlength="600" placeholder="Enter product description">${esc(p ? p.description || "" : "")}</textarea></label>
           </section>
-          <section class="card setup__logo"><h2>Upload Product Image</h2>${uploadBox("pImgBox", p && p.image_id, "Product picture")}<input type="hidden" name="image_id" value="${p && p.image_id ? p.image_id : ""}" /></section>
+          <section class="card setup__logo"><h2>Product Photos</h2>${photosBox("pImgBox")}</section>
         </div></form>`,
     );
-    bindUpload("#pImgBox", "image_id", "Product picture");
+    const ph = bindPhotos("#pImgBox", photoOf(p));
     const f = $("#pF");
     let bookBusy = false;
     $("#isDigital").addEventListener("change", (e) => {
@@ -1889,6 +1972,11 @@
       const digital = $("#isDigital").checked;
       if (bookBusy) return toast("Wait for the file to finish uploading");
       if (digital && !v.file_id) return toast("Upload the e-book or audiobook file first");
+      if (ph.busy()) return toast("Wait for the photos to finish uploading");
+      if (!ph.photos.length) {
+        fieldErrors(f, { fields: { image_ids: "Add at least one photo of the product." } });
+        return toast("Add at least one photo of the product");
+      }
       const body = {
         id: p ? p.id : 0,
         name: v.name,
@@ -1896,7 +1984,8 @@
         price: +String(v.price).replace(/[^\d]/g, "") || 0,
         stock: +String(v.stock).replace(/[^\d]/g, "") || 0,
         description: v.description,
-        image_id: v.image_id ? +v.image_id : 0,
+        image_ids: ph.photos.slice(),
+        image_id: ph.photos[0],
         file_id: digital ? +v.file_id : 0,
       };
       submit(f, async () => {
