@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE TABLE IF NOT EXISTS aipay_stores (
   user_id          INT UNSIGNED NOT NULL,
   business_name    VARCHAR(120) NOT NULL,
+  handle           VARCHAR(40)  NULL,             -- short link: www.rehohub.com/aipay/<handle>
   category         VARCHAR(60)  NULL,
   reg_number       VARCHAR(30)  NULL,             -- CAC or ID number (optional)
   social           VARCHAR(120) NULL,             -- social media handle (optional)
@@ -126,8 +127,19 @@ CREATE TABLE IF NOT EXISTS aipay_stores (
   created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
+  UNIQUE KEY ux_store_handle (handle),
   KEY ix_store_fee (fee_status),
   CONSTRAINT fk_store_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Every handle a store has had (the current one too), so shared links keep working after a rename.
+CREATE TABLE IF NOT EXISTS aipay_store_links (
+  handle      VARCHAR(40)  NOT NULL,
+  user_id     INT UNSIGNED NOT NULL,
+  created_at  DATETIME     NOT NULL,
+  PRIMARY KEY (handle),
+  KEY ix_storelink_user (user_id),
+  CONSTRAINT fk_storelink_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product photos and store logos, kept in the database (checked and size-limited by the API).

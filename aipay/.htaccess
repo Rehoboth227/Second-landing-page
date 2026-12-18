@@ -1,0 +1,10 @@
+# AiPay short store links: www.rehohub.com/aipay/<handle> (e.g. /aipay/funmis-closet) is answered by index.php,
+# which gives WhatsApp and other apps the store's name and logo for the link preview, then opens the store.
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^([A-Za-z0-9-]{1,60})/?$ index.php?h=$1 [L,QSA]
+</IfModule>

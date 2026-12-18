@@ -13,6 +13,7 @@ services/<name>.html           One page per subsidiary (11): Rheti, RehoCon, Reh
                                RehoArts, RehoEvent, RehoFac, RehoDez, RehoTex, RehoGive, Havibank
 services/havibank.html         Havibank, the digital financial institution: the AiPay design plus the
                                roadmap (AiPay live; payments and banking in progress)
+aipay/index.php                Short store links, www.rehohub.com/aipay/<handle>: link preview, then opens the store
 products/aipay.html            AiPay web app (Ai Pay Project Figma + prototype videos). Shared Rehohub
                                sign-in. Buyers: AiPay Store, product details, cart, delivery option and
                                address, summary, payment method, bank transfer, confirmation, dashboard
@@ -132,8 +133,20 @@ Everything is stored on the server (`api/lib/airise.php`, `airise_*` tables from
 
 ## AiPay seller shop links
 
-Every live seller has their own page, `aipay.html#/s/<id>-<store-name>`, listing only their products. The
-link is shown (with a copy button) under the logo in the seller's menu; store names on product cards link to it.
+Every live seller has their own page listing only their products, with a short link to share:
+**`www.rehohub.com/aipay/<handle>`**, e.g. `www.rehohub.com/aipay/funmis-closet`.
+
+- The handle is made from the business name the first time the store is saved or opened ("Funmi's Closet"
+  becomes `funmis-closet`; if that is taken, `funmis-closet-ibadan` or `funmis-closet-2`). Sellers can change it
+  under **Profile → Edit Profile → Store Link** (small letters, numbers and hyphens, 3 to 40 characters; words
+  such as `admin` or `login` are kept back; up to 10 changes a day).
+- Every handle a store has had is kept (`aipay_store_links`), so a link that was already shared keeps working
+  after a change (it forwards to the new one) and no other store can take it.
+- `aipay/index.php` (with `aipay/.htaccess`) answers the short link: it gives WhatsApp and other apps the
+  store's name, description and logo for the link preview, then opens the store at
+  `products/aipay.html#/shop/<handle>`. Stores that are not open fall back to the AiPay Store.
+- The short link is shown (with a copy button) under the logo in the seller's menu and copied by **Share this
+  store**. Inside the app, product cards still link to `aipay.html#/s/<id>-<store-name>`, which keeps working.
 
 ## AiPay influencer links
 

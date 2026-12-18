@@ -2914,3 +2914,47 @@ a.alert {
   border-radius: 14px;
   background: #f5f9ff;
 }
+
+/* Store link field on the store profile form: www.rehohub.com/aipay/<handle>. Full width, label above,
+   so the part the seller types has room next to the fixed rehohub.com/aipay/ part. */
+.store-link {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+}
+.store-link > label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-2);
+}
+.store-link .fx--pre {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  background: var(--field);
+  border: 1.5px solid transparent;
+  border-radius: 6px;
+}
+.store-link .fx--pre:focus-within {
+  border-color: var(--blue);
+  background: #fff;
+}
+.store-link .pre {
+  padding-left: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.store-link input {
+  flex: 1;
+  min-width: 0;
+  min-height: 33px;
+  padding: 6px 12px 6px 1px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-weight: 600;
+}
+.store-link__hint {
+  margin: -4px 0 14px;
+  font-size: 12px;
+}

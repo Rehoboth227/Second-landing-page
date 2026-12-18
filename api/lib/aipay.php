@@ -151,6 +151,112 @@ function aipay_store_public(array $s): array
     ];
 }
 
+// ------------------------------------------------------------------ short store links: www.rehohub.com/aipay/<handle>
+// Words a store can't use as its handle (they are, or may become, pages of the site).
+const AIPAY_RESERVED_HANDLES = ['about', 'account', 'admin', 'aipay', 'aimove', 'airise', 'api', 'app', 'assets', 'cart', 'checkout',
+    'contact', 'dashboard', 'edit', 'greenfed', 'help', 'home', 'index', 'influencer', 'login', 'logout', 'new', 'orders', 'privacy',
+    'products', 'profile', 'r', 'register', 'rehohub', 'rheti', 's', 'sales', 'settings', 'shop', 'signin', 'signup', 'store', 'stores',
+    'support', 'terms', 'www'];
+
+/** True once migration 019 has added the handle column (until then, stores simply have no short link). */
+function aipay_links_ready(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        $ready = (bool) row("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'aipay_stores' AND column_name = 'handle'")
+            && (bool) row("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'aipay_store_links'");
+    }
+    return $ready;
+}
+
+/** "Funmi's Closet" -> "funmis-closet": lower case letters, digits and single hyphens, at most 40 characters. */
+function aipay_slug(string $text): string
+{
+    $t = mb_strtolower(trim($text));
+    $a = function_exists('iconv') ? @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $t) : false;
+    $t = is_string($a) && $a !== '' ? strtolower($a) : $t;
+    $t = preg_replace("/['\x{2019}`]+/u", '', $t) ?? '';        // apostrophes join the word: funmi's -> funmis
+    $t = preg_replace('/[^a-z0-9]+/', '-', $t) ?? '';
+    $t = trim($t, '-');
+    if (strlen($t) > 40) {
+        $t = rtrim(substr($t, 0, 40), '-');
+    }
+    return $t;
+}
+
+/** Why a handle can't be used, or '' if it has the right shape. Says nothing about whether it is taken. */
+function aipay_handle_problem(string $h): string
+{
+    if (strlen($h) < 3 || strlen($h) > 40) return 'Use 3 to 40 characters.';
+    if (!preg_match('/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/', $h) || str_contains($h, '--')) {
+        return 'Use small letters, numbers and single hyphens only, e.g. funmis-closet.';
+    }
+    if (in_array($h, AIPAY_RESERVED_HANDLES, true)) return 'That word is kept for Rehohub. Choose another.';
+    return '';
+}
+
+/** True if another store has this handle now or had it before (old links stay with their store). */
+function aipay_handle_taken(string $h, int $uid): bool
+{
+    $r = row('SELECT user_id FROM aipay_store_links WHERE handle = ?', [$h]);
+    if ($r) return (int) $r['user_id'] !== $uid;
+    $s = row('SELECT user_id FROM aipay_stores WHERE handle = ?', [$h]);
+    return $s && (int) $s['user_id'] !== $uid;
+}
+
+/** A free handle for a store: its name, then name-city, then name-2, name-3 ... */
+function aipay_suggest_handle(int $uid, string $name, string $city = ''): string
+{
+    $base = aipay_slug($name);
+    if (strlen($base) < 3 || in_array($base, AIPAY_RESERVED_HANDLES, true)) {
+        $base = aipay_slug($base . ' store');
+    }
+    $tries = [$base];
+    $c = aipay_slug($city);
+    if ($c !== '' && !str_ends_with($base, '-' . $c)) $tries[] = aipay_slug($base . ' ' . $c);
+    for ($i = 2; $i <= 30; $i++) $tries[] = rtrim(substr($base, 0, 36), '-') . '-' . $i;
+    foreach ($tries as $h) {
+        if (aipay_handle_problem($h) === '' && !aipay_handle_taken($h, $uid)) return $h;
+    }
+    return 'store-' . $uid;
+}
+
+/** Gives the store this handle and remembers it, so the link keeps working even after a later rename. */
+function aipay_set_handle(int $uid, string $h): bool
+{
+    q('INSERT IGNORE INTO aipay_store_links (handle, user_id, created_at) VALUES (?, ?, ?)', [$h, $uid, now_utc()]);
+    $r = row('SELECT user_id FROM aipay_store_links WHERE handle = ?', [$h]);
+    if (!$r || (int) $r['user_id'] !== $uid) return false; // someone else got it a moment ago
+    q('UPDATE aipay_stores SET handle = ? WHERE user_id = ?', [$h, $uid]);
+    return true;
+}
+
+/** The store's handle, giving it one first if it has none yet (stores opened before short links existed). */
+function aipay_ensure_handle(array $s): ?string
+{
+    if (!aipay_links_ready()) return null;
+    if (!empty($s['handle'])) return (string) $s['handle'];
+    $uid = (int) $s['user_id'];
+    for ($i = 0; $i < 3; $i++) {
+        $h = aipay_suggest_handle($uid, (string) $s['business_name'], (string) ($s['city'] ?? ''));
+        if (aipay_set_handle($uid, $h)) return $h;
+    }
+    return null;
+}
+
+/** Which store a handle (current or earlier) belongs to: ['user_id' => .., 'handle' => its current handle]. */
+function aipay_find_handle(string $h): ?array
+{
+    $h = strtolower(trim($h));
+    if ($h === '' || strlen($h) > 40 || !preg_match('/^[a-z0-9-]+$/', $h) || !aipay_links_ready()) return null;
+    $s = row('SELECT user_id, handle FROM aipay_stores WHERE handle = ?', [$h]);
+    if (!$s) {
+        $l = row('SELECT user_id FROM aipay_store_links WHERE handle = ?', [$h]);
+        $s = $l ? row('SELECT user_id, handle FROM aipay_stores WHERE user_id = ?', [(int) $l['user_id']]) : null;
+    }
+    return $s ? ['user_id' => (int) $s['user_id'], 'handle' => (string) ($s['handle'] ?: $h)] : null;
+}
+
 function aipay_order_out(array $o, bool $withBank = false): array
 {
     $items = q('SELECT product_id, name, price, qty, image_id FROM aipay_order_items WHERE order_id = ?', [(int) $o['id']])->fetchAll();
@@ -393,6 +499,7 @@ function r_aipay_me(): never
             $s['live'] = $m['status'] === 'approved' && $s['fee_status'] === 'confirmed';
             $s['views'] = (int) $s['views'];
             $s['logo_id'] = $s['logo_id'] ? (int) $s['logo_id'] : null;
+            $s['handle'] = aipay_ensure_handle($s);
             $out['store'] = $s;
             $out['seller'] = aipay_points_summary('merchant_id', $uid, 1000);
         }
@@ -537,11 +644,15 @@ function r_aipay_products(): never
 function r_aipay_storefront(): never
 {
     $id = (int) ($_GET['id'] ?? 0);
+    if ($id <= 0 && isset($_GET['handle']) && is_string($_GET['handle'])) {
+        $found = aipay_find_handle($_GET['handle']);
+        $id = $found ? $found['user_id'] : 0;
+    }
     $s = $id > 0 && aipay_is_live($id) ? aipay_store($id) : null;
     if (!$s) {
         fail(404, 'not_found', 'This store is not open on AiPay.');
     }
-    ok(['store' => aipay_store_public($s) + ['id' => $id, 'email' => $s['email'], 'phone' => $s['phone'], 'street' => $s['street'],
+    ok(['store' => aipay_store_public($s) + ['id' => $id, 'handle' => aipay_ensure_handle($s), 'email' => $s['email'], 'phone' => $s['phone'], 'street' => $s['street'],
         'products' => (int) row('SELECT COUNT(*) n FROM aipay_products WHERE merchant_id = ? AND active = 1', [$id])['n']]]);
 }
 
@@ -587,6 +698,18 @@ function r_aipay_store_save(): never
     if (!preg_match('/^\d{10}$/', $f['account_number'])) $e['account_number'] = 'Account numbers have 10 digits.';
     $logo = isset($in['logo_id']) ? (int) $in['logo_id'] : 0;
     if ($logo && !row('SELECT 1 FROM aipay_images WHERE id = ? AND owner_id = ?', [$logo, $uid])) $e['logo_id'] = 'Upload the logo again.';
+    // The store's short link, www.rehohub.com/aipay/<handle>. Optional: left out, the store keeps its handle (or gets one).
+    // Typed as "Funmi's Closet" or pasted as a whole link, it still becomes funmis-closet.
+    $handle = aipay_links_ready() ? aipay_slug(preg_replace('#^.*/aipay/#i', '', str_in('handle', 120)) ?? '') : '';
+    $current = aipay_links_ready() ? (string) (aipay_store($uid)['handle'] ?? '') : '';
+    if ($handle !== '' && $handle !== $current) {
+        $why = aipay_handle_problem($handle);
+        if ($why === '' && aipay_handle_taken($handle, $uid)) {
+            $why = 'Another store has that link. Try ' . aipay_suggest_handle($uid, $handle, $f['city']) . '.';
+        }
+        if ($why !== '') $e['handle'] = $why;
+        elseif (!$e) rate_limit('aipay-handle:' . $uid, 10, 86400); // a few link changes a day is plenty
+    }
     if ($e) {
         fail(422, 'invalid', 'Please check the highlighted fields.', $e);
     }
@@ -597,6 +720,14 @@ function r_aipay_store_save(): never
     $set = implode(', ', array_map(fn ($c) => "$c = VALUES($c)", $cols));
     q('INSERT INTO aipay_stores (user_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ") ON DUPLICATE KEY UPDATE $set",
         array_merge([$uid], $vals));
+    if ($handle !== '' && $handle !== $current) {
+        if (!aipay_set_handle($uid, $handle)) {
+            fail(422, 'invalid', 'Please check the highlighted fields.', ['handle' => 'Another store has just taken that link. Try another.']);
+        }
+        audit($uid, 'aipay_store_link_changed', $uid, ['from' => $current, 'to' => $handle]);
+    }
+    $saved = aipay_store($uid);
+    if ($saved) aipay_ensure_handle($saved);
     audit($uid, 'aipay_store_saved', $uid);
     ok(['message' => 'Saved.' . flw_link_seller($uid)]);
 }

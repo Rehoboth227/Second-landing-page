@@ -431,15 +431,35 @@
       .slice(0, 40) || "store";
   const shopHash = (id, name) => `#/s/${id}-${slug(name)}`;
   const shopUrl = (id, name) => location.origin + location.pathname + shopHash(id, name);
-  async function viewShop(id, toReviews) {
+  // Short store links: www.rehohub.com/aipay/<handle> (aipay/index.php opens the store from it).
+  // SITE is the website's address, also inside the phone apps (where this page isn't on the website).
+  const SITE =
+    window.RH_APP && window.RH_APP.api ? window.RH_APP.api.replace(/api\/?$/, "") : new URL("../", location.href).href;
+  const handleOf = (text) =>
+    String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/['\u2019`]+/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40)
+      .replace(/-+$/, "");
+  const shopLink = (s, id) => (s && s.handle ? SITE + "aipay/" + s.handle : shopUrl(id, s && s.business_name));
+  async function viewShop(id, toReviews, handle) {
     shopShell(
       "shop",
       `<div class="loading-inline"><div class="spin" role="status" aria-label="Loading the store"></div></div>`,
     );
     let s, r;
     try {
-      [s, r] = await Promise.all([GET("aipay/storefront?id=" + id), GET("aipay/products?store=" + id)]);
-      s = s.store;
+      if (handle) {
+        s = (await GET("aipay/storefront?handle=" + encodeURIComponent(handle))).store;
+        r = await GET("aipay/products?store=" + s.id);
+      } else {
+        [s, r] = await Promise.all([GET("aipay/storefront?id=" + id), GET("aipay/products?store=" + id)]);
+        s = s.store;
+      }
     } catch (e) {
       $("#main").innerHTML =
         `<div class="card empty">${ic("bag")}<p style="margin:0">${esc(e.message)}</p><a class="btn btn--sm" href="#/store">Go to the AiPay Store</a></div>`;
@@ -460,7 +480,7 @@
           : `<div class="card empty">${ic("bag")}<p style="margin:0">This store has no products yet.</p></div>`
       }
       <section class="card" id="shopReviews" style="margin-top:18px"></section>`;
-    $("#shareShop").addEventListener("click", () => copy(shopUrl(s.id, s.business_name)));
+    $("#shareShop").addEventListener("click", () => copy(shopLink(s, s.id)));
     $("[data-to-reviews]").addEventListener("click", (e) => {
       e.preventDefault();
       $("#shopReviews").scrollIntoView({ behavior: "smooth" });
@@ -795,7 +815,7 @@
     if (e.target.closest("[data-goshop]") && !location.hash.startsWith("#/store")) go("#/store");
   });
   document.addEventListener("click", (e) => {
-    if (e.target.closest("[data-copy-shop]") && ME && ME.store) copy(shopUrl(SESSION.user.id, ME.store.business_name));
+    if (e.target.closest("[data-copy-shop]") && ME && ME.store) copy(shopLink(ME.store, SESSION.user.id));
   });
   // "Pay AiMove fare" buttons (order details and the confirming pop-up) open the AiMove payment pop-up.
   document.addEventListener("click", async (e) => {
@@ -1259,7 +1279,7 @@
       <div class="scrim" data-menu></div>
       <aside class="side" aria-label="AiPay store menu">
         <a class="logo" href="#/dashboard">${logo()}</a>
-        ${s ? `<div class="side__domain">${ic("link")}<a href="${shopHash(u.id, s.business_name)}" title="Your store's own page: share this link with buyers">${esc(shopUrl(u.id, s.business_name).replace(/^https?:\/\//, ""))}</a><button type="button" class="copy" data-copy-shop aria-label="Copy your store link">${ic("copy")}</button></div>` : ""}
+        ${s ? `<div class="side__domain">${ic("link")}<a href="${shopHash(u.id, s.business_name)}" title="Your store's own page: share this link with buyers">${esc(shopLink(s, u.id).replace(/^https?:\/\//, ""))}</a><button type="button" class="copy" data-copy-shop aria-label="Copy your store link">${ic("copy")}</button></div>` : ""}
         <div class="side__label">Menu</div>
         <nav class="nav">${nav([
           ["dashboard", "Dashboard", "home"],
@@ -1308,6 +1328,8 @@
         <section class="card setup__main"><div class="pf">
           <div><h2>General Information</h2>
             ${row("Registration Name", "business_name", s.business_name || d.business_name || "", 'required autocomplete="organization"')}
+            <div class="field store-link"><label for="f-handle">Store Link</label><div class="fx fx--pre"><span class="pre" aria-hidden="true">${esc(SITE.replace(/^https?:\/\/(www\.)?/, ""))}aipay/</span><input id="f-handle" name="handle" value="${esc(s.handle || "")}" placeholder="${esc(handleOf(s.business_name || d.business_name || "") || "your-store-name")}" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="handleHint" /></div></div>
+            <p class="hint store-link__hint" id="handleHint">Your store's own link to share with buyers. Leave it empty and we make one from your business name. If you change it later, your old link keeps working.</p>
             ${row("ID Number", "reg_number", s.reg_number || d.cac_number || "", 'placeholder="CAC or ID number (optional)"')}
             ${row("Email Address", "email", s.email || SESSION.user.email, 'type="email" required autocomplete="email"')}
             ${row("Phone Number", "phone", s.phone || SESSION.user.phone || "", 'type="tel" required autocomplete="tel"')}
@@ -1339,6 +1361,10 @@
     if (lf) lf.addEventListener("click", () => feeModal(true));
     bindUpload("#logoBox", "logo_id", "Your logo");
     const f = $("#setupF");
+    // The store link: suggest one from the business name, and tidy what the seller types (Funmi's Closet -> funmis-closet).
+    const hIn = $("#f-handle", f);
+    $("#f-business_name", f).addEventListener("input", (e) => (hIn.placeholder = handleOf(e.target.value) || "your-store-name"));
+    hIn.addEventListener("change", () => (hIn.value = handleOf(hIn.value.replace(/^.*\/aipay\//i, ""))));
     f.addEventListener("submit", (e) => {
       e.preventDefault();
       const v = values(f);
@@ -2066,6 +2092,12 @@
         if (user && !ME) await refreshMe();
         VIEW = "shop";
         return await viewShop(parseInt(a1, 10) || 0, params.get("review") === "1");
+      }
+      if (page === "shop" && a1) {
+        // A store opened from its short link, www.rehohub.com/aipay/<handle>.
+        if (user && !ME) await refreshMe();
+        VIEW = "shop";
+        return await viewShop(0, params.get("review") === "1", handleOf(a1));
       }
       if (!user) {
         if (page === "store") {

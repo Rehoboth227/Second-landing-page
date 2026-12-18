@@ -1128,6 +1128,28 @@ Who can rate what (the server checks every time):
 - **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
   reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
 
+## Updating a site that is already live: short AiPay store links (18 December 2026)
+
+Each AiPay store now has a short link, **www.rehohub.com/aipay/<handle>** (for example
+`www.rehohub.com/aipay/funmis-closet`), made from its business name. Sellers can change it on their profile;
+old links keep working.
+
+1. **Database first.** In cPanel → **phpMyAdmin** → your database → **SQL**, paste everything from
+   `database/migrations-019-aipay-store-links.sql` and press **Go**. It adds one column and one small table and
+   is safe to run again. Existing stores get their link automatically the next time the store is opened.
+2. Upload these files (new ones and replacements):
+
+- `aipay/index.php` and `aipay/.htaccess` (new folder `aipay` at the top of the site, next to `products`).
+  `.htaccess` starts with a dot, so turn on **Settings → Show Hidden Files** in cPanel's File Manager to see it.
+- `api/lib/aipay.php`
+- `assets/js/aipay-app.js`, `assets/css/aipay-app.css`
+
+3. **Check it.** Open your own store's link (shown under the AiPay logo in your seller menu), e.g.
+   `https://www.rehohub.com/aipay/your-store`. It should open your store. Paste it into a WhatsApp chat to see
+   the preview with your store's name and logo (WhatsApp may take a few minutes to show a new preview).
+   If the link shows "Not Found", the `aipay/.htaccess` file is missing.
+4. The phone apps pick this up at their next update (`npm run sync` in the apps project).
+
 ## Updating a site that is already live: email flows (14 December 2026, 11:05 WAT)
 
 Each role now gets a short series of automatic emails from no-reply@rehohub.com: a welcome listing what they can
