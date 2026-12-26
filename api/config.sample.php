@@ -112,7 +112,7 @@ return [
     'flutterwave' => [
         'secret_key'         => '',      // Flutterwave dashboard > Settings > API keys (FLWSECK-... for live)
         'webhook_hash'       => '',      // the "Secret hash" you typed in Flutterwave > Settings > Webhooks
-        'commission_percent' => 5,       // Rehohub's commission on AiPay sales (of the goods)
+        'commission_percent' => 3,       // Rehohub's commission on AiPay sales (of the goods)
         'fee_split_above'    => 20000,   // up to this, the buyer pays Flutterwave's fee; above it, buyer and seller share it
         'buyer_pays_fee'     => true,    // false: sellers / Rehohub bear the whole fee (check with Flutterwave: no card surcharges)
         'payouts'            => 'auto',  // AiMove riders: 'auto' = paid daily by cron.php; 'approve' = operations approve first

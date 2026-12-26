@@ -12,7 +12,7 @@
  *   it the fee is shared half and half between the buyer and the seller (or GreenFed / Rehohub).
  *   'buyer_pays_fee' => false switches this off (see the note in flw_cfg).
  * - AiPay sales: settled to the seller's Flutterwave subaccount (their bank account), less Rehohub's
- *   commission ('commission_percent', default 5% of the goods). GreenFed payments settle to GreenFed's
+ *   commission ('commission_percent', default 3% of the goods). GreenFed payments settle to GreenFed's
  *   bank account. Everything else (review fees, AiMove top-ups and fares) goes to Rehohub.
  * - AiMove rider earnings are paid out with Flutterwave transfers: automatically once a day (cron.php),
  *   or after an AiMove administrator approves them ('payouts' => 'approve').
@@ -47,7 +47,7 @@ function flw_cfg(): ?array
         // Test keys (FLWSECK_TEST-...): Flutterwave's test mode only accepts its own test bank accounts.
         'test' => str_starts_with(strtoupper($key), 'FLWSECK_TEST'),
         'hash' => (string) ($c['webhook_hash'] ?? ''),
-        'commission' => max(0.0, min(50.0, (float) ($c['commission_percent'] ?? 5))),
+        'commission' => max(0.0, min(50.0, (float) ($c['commission_percent'] ?? 3))),
         'threshold' => max(0, (int) ($c['fee_split_above'] ?? 20000)),
         // false: the seller / Rehohub bears Flutterwave's fee and the buyer pays exactly the price. Flutterwave's
         // merchant agreement (6.1.32) forbids surcharging card payments unless the law and card schemes allow it,

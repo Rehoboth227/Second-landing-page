@@ -568,7 +568,7 @@ Run this **after** migrations 001 to 009.
 - **AiPay orders**: buyers can choose **Pay online** (card, bank transfer or USSD on Flutterwave's secure
   page). The order is confirmed automatically; the seller no longer has to confirm the transfer. Flutterwave
   settles the money **straight to the seller's bank account** (a Flutterwave "subaccount" is created for each
-  seller automatically, from the bank details in their store profile), less **AiPay's 5% commission** on the
+  seller automatically, from the bank details in their store profile), less **AiPay's 3% commission** on the
   goods, which stays with Rehohub. Sellers whose bank isn't in AiPay's bank list can still be paid by transfer.
 - **AiPay review fee, AiMove wallet top-ups and AiMove delivery fares**: paid online to Rehohub and confirmed
   automatically.
@@ -590,7 +590,7 @@ Run this **after** migrations 001 to 009.
 'flutterwave' => [
     'secret_key'         => 'FLWSECK_TEST-...',   // Flutterwave > Settings > API keys
     'webhook_hash'       => 'a-long-random-phrase-you-make-up',
-    'commission_percent' => 5,
+    'commission_percent' => 3,
     'fee_split_above'    => 20000,
     'buyer_pays_fee'     => true,
     'payouts'            => 'auto',
@@ -612,7 +612,7 @@ Run this **after** migrations 001 to 009.
    emailed and they wait in AiMove → Operations → Money).
 5. **Tell Flutterwave what you sell.** Their agreement (Annexure 5) lists **marketplaces** (AiPay) and **digital
    wallets / stored value** (the AiMove wallet) as services that need their **pre-approval**. Email your account
-   manager or compliance@flutterwave.com describing AiPay (sellers paid through subaccounts, 5% commission),
+   manager or compliance@flutterwave.com describing AiPay (sellers paid through subaccounts, 3% commission),
    the AiMove prepaid delivery wallet and GreenFed, and ask for approval in writing.
 6. **Ask about the buyer fee.** Clause 6.1.32 says you must not surcharge customers for using Visa, Mastercard or
    Amex "except where allowable by law and permitted by the Payment Scheme". Ask Flutterwave to confirm in
@@ -1127,6 +1127,26 @@ Who can rate what (the server checks every time):
   they are based on, and riders now see their customers' stars and notes under Earnings → "What customers said".
 - **GreenFed:** administrators have a new **Reviews** page (and a "Plan rating" figure on the overview) with plan
   reviews and the average stars for each stage (gathering, quality check, packaging, on the way, delivered).
+
+## Updating a site that is already live: AiPay commission is now 3% (26 December 2026)
+
+AiPay now keeps **3%** of the price of the goods on online sales (it was 5%).
+
+1. **Settings.** In your private settings file (`rehohub-config.php` or `api/config.php`), inside the
+   `'flutterwave' => [ ... ]` block, set (or add) this line:
+
+   ```php
+   'commission_percent' => 3,
+   ```
+
+   This is what Flutterwave uses to split each payment, so it is the step that actually changes the money.
+2. **Upload** (replace) these files:
+   - `terms.html` (the terms now say 3%)
+   - `api/lib/flutterwave.php` (if the line above is missing, it now uses 3%)
+3. **Check it.** Place a small test order with online payment. In the Flutterwave dashboard, the
+   transaction's split should show 3% kept by Rehohub and the rest going to the seller's subaccount.
+
+Orders paid before the change keep the commission they were charged.
 
 ## Updating a site that is already live: up to 5 photos per AiPay product (18 December 2026)
 

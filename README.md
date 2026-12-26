@@ -173,7 +173,7 @@ when keys are in the settings file. `terms.html` and `privacy.html` are the lega
 ## Online payments (Flutterwave)
 
 `api/lib/flutterwave.php`: Pay online for AiPay orders (settled to each seller's Flutterwave subaccount less
-5% commission), the AiPay review fee, AiMove top-ups and fares, and GreenFed orders (settled to GreenFed's
+3% commission), the AiPay review fee, AiMove top-ups and fares, and GreenFed orders (settled to GreenFed's
 account). Payments count only after the server verifies them with Flutterwave (return page, webhook with the
 secret hash, or the hourly `api/cron.php`); the daily `cron.php payouts` pays AiMove riders. Switched on by
 the `flutterwave` settings; otherwise bank transfer as before. The shared pay box is `RH.payOnline()`.
