@@ -18,7 +18,7 @@
  */
 declare(strict_types=1);
 
-const AM_COLLECT = ['account_name' => 'Rehohub Ltd', 'bank_name' => 'Moniepoint', 'account_number' => '810512715'];
+const AM_COLLECT = ['account_name' => 'Rehohub Ltd', 'bank_name' => 'Moniepoint', 'account_number' => '8105412715'];
 const AM_STATES = ['Lagos', 'FCT Abuja', 'Ogun', 'Oyo', 'Rivers', 'Abia', 'Enugu', 'Kano', 'Kaduna', 'Edo', 'Delta', 'Anambra'];
 const AM_SLOTS = ['08:00–10:00', '10:00–12:00', '12:00–14:00', '14:00–16:00', '16:00–18:00'];
 const AM_ACTIVE = ['REQUESTED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'];

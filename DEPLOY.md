@@ -103,7 +103,7 @@ database was set up before this update, add the new tables once:
 1. The merchant signs up as **Sell on AiPay**, confirms their email, opens AiPay and fills in
    **Profile Set Up** (business details, payout bank account, logo).
 2. They pay the one-off **NGN 10,000 review fee** by transfer to **Rehohub Ltd, Moniepoint,
-   810512715**, then enter the name and bank they paid from. You get an email.
+   8105412715**, then enter the name and bank they paid from. You get an email.
 3. In **Admin console → Applications**, the merchant's card shows the fee and the store details.
    Check the Moniepoint account, then press **Confirm fee received** (or **Fee not received**
    with a reason), and **Approve** the application.
@@ -130,7 +130,7 @@ does not carry over: everyone starts with an empty wallet and no deliveries.
 **How money moves in AiMove** (you run this from AiMove → **Top-ups & payouts**, signed in as
 an administrator):
 
-1. A customer tops up their wallet by transferring to **Rehohub Ltd, Moniepoint, 810512715**
+1. A customer tops up their wallet by transferring to **Rehohub Ltd, Moniepoint, 8105412715**
    and telling AiMove the amount and the account they paid from. You get an email.
 2. Check the Moniepoint account, then press **Confirm received** (or **Not received**). Only
    then does the money appear in their wallet.
@@ -379,7 +379,7 @@ delivery and sees it in AiMove too.
 
 - **AiPay:** at checkout, "Delivery by AiMove" shows a pop-up with the real AiMove fare from the store to the
   buyer's address. The goods are paid to the seller as before; the **AiMove fare is paid to AiMove**, from the
-  buyer's AiMove wallet or by transfer to Rehohub (Moniepoint 810512715). Transfers appear in **Admin
+  buyer's AiMove wallet or by transfer to Rehohub (Moniepoint 8105412715). Transfers appear in **Admin
   console → Payments to confirm**. When the seller marks the order **ready** (packed) and the fare is paid, the
   job is sent to AiMove riders: online riders get a pop-up. The order shows "on the way" when the rider picks
   it up and "delivered" when the buyer gives the rider their delivery PIN; the rider's 85% is released then.

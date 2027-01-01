@@ -151,7 +151,7 @@
     bank: null,
     pending: [],
     kpi: { held: 0, earned: 0 },
-    collect: { account_name: "Rehohub Ltd", bank_name: "Moniepoint", account_number: "810512715" },
+    collect: { account_name: "Rehohub Ltd", bank_name: "Moniepoint", account_number: "8105412715" },
     draft: null,
   });
   let S = blank();

@@ -12,7 +12,7 @@
 declare(strict_types=1);
 
 const AIPAY_FEE = 10000; // naira, one-off account review fee for merchants
-const AIPAY_FEE_ACCOUNT = ['account_name' => 'Rehohub Ltd', 'bank_name' => 'Moniepoint', 'account_number' => '810512715'];
+const AIPAY_FEE_ACCOUNT = ['account_name' => 'Rehohub Ltd', 'bank_name' => 'Moniepoint', 'account_number' => '8105412715'];
 const AIPAY_CATEGORIES = [
     'Foods & Drinks', 'Fashion', 'Electronics', 'Phones & Gadgets', 'Make-up & Beauty',
     'Home & Kitchen', 'Groceries', 'Books & Stationery', 'Health', 'Others',
