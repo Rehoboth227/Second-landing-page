@@ -250,6 +250,6 @@ Fix these before any reference post is reused.
 | `2026-12-christmas-blue.png` | Christmas 2026 post: brand blue over a photo of a Nigerian family, with a Christmas wish and brand logos |
 | `2026-12-aipay-newyear-invite.png` | AiPay "New Year, New Store" invite for sellers who said they'd join in January |
 | `2026-12-aipay-how-to-register.png` | AiPay "How to Register" in 4 steps |
-| `2027-01-happy-new-year.png` | Happy New Year 2027 group post: Nigerian friends with sparklers over Lagos, a blue tint, all product logos plus every subsidiary name |
+| `2027-01-happy-new-year.png` | Happy New Year 2027 group post in the standard Rehohub layout: Nigerian friends with sparklers over Lagos, blue curves, cart badge, AiPay line, QR card (placeholder, links to the AiPay page), all brand logos plus every subsidiary name, footer pill |
 
 Add each new finished design here, with its date and a one-line description.
